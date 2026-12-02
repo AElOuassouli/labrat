@@ -1,5 +1,5 @@
 {
-  "description": "labrat: desktop notifications, session titles for runs and gates, shared rules sync",
+  "description": "labrat: no git state changes from labrat's agents, desktop notifications, session titles for runs and gates, shared rules sync",
   "hooks": {
     "SessionStart": [
       {
@@ -23,6 +23,12 @@
       }
     ],
     "PreToolUse": [
+      {
+        "matcher": "Bash",
+        "hooks": [
+          { "type": "command", "command": "\"${CLAUDE_PLUGIN_ROOT}\"/bin/labrat-guard-git", "timeout": 10 }
+        ]
+      },
       {
         "matcher": "AskUserQuestion|ExitPlanMode",
         "hooks": [

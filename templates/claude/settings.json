@@ -23,8 +23,11 @@
       "Bash(git branch:*)",
       "Bash(git merge-base:*)",
       "Bash(git checkout --ours:*)",
+      "Bash(git reset --soft:*)",
+      "Bash(date:*)",
       "Bash(.claude/bin/check.sh:*)",
       "Bash(labrat-next-item:*)",
+      "Bash(labrat-branch:*)",
       "Bash(labrat-docs-facts:*)",
       "Bash(labrat-sync-rules:*)",
       "Bash(labrat-autorun:*)"

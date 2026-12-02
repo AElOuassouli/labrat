@@ -1,0 +1,58 @@
+#!/usr/bin/env bash
+# PreToolUse hook on Bash: labrat's agents never change git state; the orchestrator (the main session) commits.
+# Blocks (exit 2, reason on stderr) a Bash call from one of labrat's subagents when the command runs a git subcommand
+# that changes the repository: commit, push, reset, rebase, merge, pull, checkout, switch, restore, stash, tag,
+# cherry-pick, revert, am, clean, update-ref, or branch with a delete, move, copy or force flag.
+# Exempt: the main session, deps-updater (merging and committing updates is its job), and agents of other plugins.
+# The command is read as words, so `git -C dir commit`, `sh -c "git commit"` and `a && git commit` are caught; a git
+# alias or a script that commits is not (the run skill also checks that HEAD did not move).
+# LABRAT_GUARD_LOG=<file>: append the agent_type of each call, to check what Claude Code passes.
+input=$(cat)
+field() { printf '%s' "$input" | jq -r "$1 // \"\""; }
+agent=$(field .agent_type)
+[ -n "${LABRAT_GUARD_LOG:-}" ] && printf '%s\t%s\n' "${agent:--}" "$(field .tool_input.command | head -1)" >>"$LABRAT_GUARD_LOG"
+[ -n "$agent" ] || exit 0
+case "${agent#labrat:}" in
+  coder|reviewer|docs-updater|technical-critic|scientific-critic|explore) ;;
+  *) exit 0 ;;
+esac
+
+command=$(field .tool_input.command)
+set -f
+# Words of the command, with quotes and shell operators turned into separators.
+read -ra words <<<"$(printf '%s' "$command" | tr '\n;&|()<>`"'"'"'{}' '              ')"
+set +f
+
+blocked=""
+i=0
+while [ $i -lt ${#words[@]} ]; do
+  word=${words[$i]}
+  i=$((i + 1))
+  [ "${word##*/}" = git ] || continue
+  # Skip git's global options (and the values of those that take one) to reach the subcommand.
+  while [ $i -lt ${#words[@]} ]; do
+    case "${words[$i]}" in
+      -C|-c|--git-dir|--work-tree|--namespace) i=$((i + 2)) ;;
+      -*) i=$((i + 1)) ;;
+      *) break ;;
+    esac
+  done
+  subcommand=${words[$i]:-}
+  case "$subcommand" in
+    commit|push|reset|rebase|merge|pull|checkout|switch|restore|stash|tag|cherry-pick|revert|am|clean|update-ref)
+      blocked=$subcommand ;;
+    branch)
+      j=$((i + 1))
+      while [ $j -lt ${#words[@]} ] && [ "${words[$j]##*/}" != git ]; do
+        case "${words[$j]}" in
+          -d|-D|-m|-M|-c|-C|-f|--delete|--move|--copy|--force) blocked="branch ${words[$j]}" ;;
+        esac
+        j=$((j + 1))
+      done ;;
+  esac
+  [ -n "$blocked" ] && break
+done
+
+[ -n "$blocked" ] || exit 0
+echo "labrat: the ${agent#labrat:} agent may not run \`git $blocked\`: the orchestrator commits, and git state stays as it is. Leave the change in the working tree and say so in your report." >&2
+exit 2

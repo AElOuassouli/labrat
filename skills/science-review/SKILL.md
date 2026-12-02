@@ -11,7 +11,8 @@ rest, if any, the topic). It writes `.private/notes/science-review-<date>[-<topi
 When it reports:
 
 1. Relay the note's path and its top three ideas, in a few lines.
-2. **Next-steps gate**: ask the user with AskUserQuestion where each proposed next step goes: **To plan** (a row in
-   the To plan table of `.private/initiatives/INITIATIVES.md`), **maintenance** (a `todo` item in
-   `.private/maintenance/`, following `${CLAUDE_PLUGIN_ROOT}/templates/private/TEMPLATE.md`, with a row in its
-   BACKLOG.md), or **ignore**. Ask at most 4 per question. Write only what the user chose.
+2. **Follow-ups gate**: ask the user with AskUserQuestion where each follow-up goes, the critic's proposed
+   destination first and marked "(Recommended)": **To plan** (a row in the To plan table of
+   `.private/initiatives/INITIATIVES.md`), **Maintenance** (a `todo` item in `.private/maintenance/`, following
+   `${CLAUDE_PLUGIN_ROOT}/templates/private/TEMPLATE.md`, with a row in its BACKLOG.md), or **Drop**. Ask at most 4
+   per question. Write only what the user chose.

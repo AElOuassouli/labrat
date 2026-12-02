@@ -6,14 +6,18 @@
 # VS Code (the Claude extension's vscode://anthropic.claude-code/open?session=<id> link), and a session's
 # notifications replace each other. Without it, osascript is the fallback: no click action, and macOS credits it to
 # "Script Editor". Allow notifications for terminal-notifier (or Script Editor) in System Settings > Notifications.
-# Elsewhere it does nothing.
+# Elsewhere it does nothing. As a hook it notifies only in repositories set up with labrat (.claude/workflow.md).
+# LABRAT_NOTIFY=0 silences it everywhere.
 [ "$(uname)" = Darwin ] || exit 0
+[ "${LABRAT_NOTIFY:-}" = 0 ] && exit 0
 if [ "${1:-}" = --message ]; then
   text=${2:-labrat}; folder=$(basename "$PWD"); session=""
 else
   [ "${LABRAT_AUTORUN:-}" = 1 ] && exit 0
   input=$(cat)
   field() { printf '%s' "$input" | jq -r "$1 // \"\""; }
+  top=$(git -C "$(field .cwd)" rev-parse --show-toplevel 2>/dev/null) || exit 0
+  [ -f "$top/.claude/workflow.md" ] || exit 0
   case "$(field .hook_event_name)" in
     Stop) text=$(field .last_assistant_message); [ -n "$text" ] || text="Waiting for you" ;;
     PreToolUse)

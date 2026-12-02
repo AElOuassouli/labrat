@@ -4,29 +4,31 @@ A [Claude Code](https://code.claude.com) plugin for building scientific software
 research tooling) with a team of agents, while you keep the decisions.
 
 You plan an **initiative** with Claude in plan mode. labrat turns the plan into small backlog items, runs them
-unattended (a coder, a tester and a reviewer per item, with automatic review rounds and a commit each), and stops
-only when something needs you: a finding that would make later items build on a wrong base, a broken environment, or
-the **review gates** at the end. There a technical critic, and optionally a scientific critic who knows your field's
-literature, review the whole initiative, and you decide what happens to each finding.
+unattended on the initiative's branch (a coder and a reviewer per item, with automatic review rounds and a commit
+each), and stops only when something needs you: a finding that would make later items build on a wrong base, a
+broken environment, or the **review gates** at the end. There a technical critic, and optionally a scientific critic
+who knows your field's literature, review the whole initiative, and you decide what happens to each finding.
 
 ```text
 plan mode ──► initiative (plan + items) ──► /labrat:autorun ──► item ► item ► … ► docs ► technical review
-                                                     │ blocking finding                          │
+                                                     │ finding that blocks later items           │
                                                      ▼                                           ▼
-                                               /labrat:gate ◄────────────── gate: C and L ◄──────┘
+                                               /labrat:gate ◄────────────── gate: C and F ◄──────┘
                                                                                │ appended work → runs again
                                                                                ▼
-                                                     optional science review ► gate: S ► final gate: N
+                                                     optional science review ► gate: S and F ► your tests, merge
 ```
 
 ## What you get
 
-- **Unattended runs**: `/labrat:autorun` runs each item in a fresh headless session (small contexts, prompt cache
-  friendly), in the background of your session, and notifies you at the stop.
-- **Triage with a stop rule**: each review finding is fixed, logged as critical for the gate, rejected with a
-  reason, or **blocking**, which stops the run so you can decide before later items build on it.
-- **Staged gates**: critical findings and left-overs after each technical round; scientific findings after the
-  optional science review; next steps once, at the final gate. Each element is asked about once.
+- **Unattended runs**: `/labrat:autorun` runs each item in a fresh headless session (small contexts), in the
+  background of your session, and notifies you at the stop. It checks the branch first: it creates the initiative's
+  branch from a clean main branch, or asks you.
+- **Findings classified by the agent that read the code**: the reviewer tags each finding as a fix (sent back to the
+  coder), or critical (logged for the gate), and marks the critical ones that **block** later items, which stops the
+  run so you can decide before later items build on them.
+- **Gates**: after each review, you decide the critical findings (`C`, or `S` for the science review) and where each
+  follow-up (`F`) goes: appended to the initiative, maintenance, a future initiative, or dropped.
 - **A scientific critic**: definitions, semantics, tests as evidence (independent oracles, seeded properties), the
   literature of your field, and the claims your docs make, per component's **Domain** notes.
 - **One profile per repository** (`.claude/workflow.md`): components, preflight, critical and blocking criteria,
@@ -42,7 +44,7 @@ labrat is its own marketplace. Pin it per repository, in `.claude/settings.json`
 {
   "extraKnownMarketplaces": {
     "labrat": {
-      "source": { "source": "git", "url": "https://github.com/AElOuassouli/labrat.git", "ref": "v0.1.1" }
+      "source": { "source": "git", "url": "https://github.com/AElOuassouli/labrat.git", "ref": "v0.2.0" }
     }
   },
   "enabledPlugins": { "labrat@labrat": true }
@@ -58,15 +60,26 @@ claude plugin install labrat@labrat
 
 Then, in the repository, run `/labrat:init`. It surveys the repository, asks about its scientific domains and its
 rules, and writes the profile, the CLAUDE.md files, the settings, a `check.sh` and the `.private/` workspace. A
-repository with an older copy of this workflow is adapted instead (`/labrat:init adapt`).
+repository with an older, copied version of this workflow is migrated instead (`/labrat:migrate`).
 
-To upgrade, move the `ref` to a newer tag, run `claude plugin update labrat@labrat`, then `/labrat:init check`.
+## Upgrade
+
+1. Let the current run finish or stop (no `labrat-autorun` running).
+2. Move the `ref` in `.claude/settings.json` to the new tag.
+3. `claude plugin marketplace update labrat`, then `claude plugin update labrat@labrat`.
+4. Restart Claude Code in the repository: plugins, hooks and rules load at session start.
+5. Run `/labrat:init check`: it reports what is stale and converts the files an older version wrote, with your
+   approval. The [CHANGELOG](CHANGELOG.md) lists what each version changes.
+
+To try an untagged version: `claude --plugin-dir /path/to/labrat`, and `LABRAT_PLUGIN_DIR=/path/to/labrat` for
+`labrat-autorun`.
 
 ## Commands
 
 | Command | What it does |
 |---|---|
-| `/labrat:init [new \| adapt \| check]` | Set up, adapt or check a repository |
+| `/labrat:init [new \| check]` | Set up or check a repository |
+| `/labrat:migrate` | Turn a repository with an older, copied version of this workflow into a labrat one |
 | `/labrat:autorun [initiative]` | Run the items unattended, then the gate in this session |
 | `/labrat:run [initiative] [NN]` | Run one item in this session |
 | `/labrat:gate [initiative]` | Decide on a review, or on a blocked run |
@@ -79,10 +92,21 @@ Planning needs no command: in plan mode, Claude follows the `labrat:planning` sk
 
 The whole workflow, the item format, the statuses and what each agent does: [docs/WORKFLOW.md](docs/WORKFLOW.md).
 
+## Settings of unattended runs
+
+| Variable | Default | Effect |
+|---|---|---|
+| `LABRAT_MODEL` | `sonnet` | Model of each item session's orchestrator (it routes findings and reads no code); empty for your default model. The agents keep their own models |
+| `LABRAT_MAX_BUDGET_USD` | `10` | Spending cap per item session; `0` for none |
+| `LABRAT_MAX_ITEMS` | `20` | Item sessions per `labrat-autorun` call |
+| `LABRAT_PERMISSION_MODE` | `auto` | Permission mode of the sessions (`dontAsk` for the allowlist only) |
+| `LABRAT_ALLOWED_TOOLS` | | Extra allow rules, space-separated |
+| `LABRAT_NOTIFY` | | `0` turns the desktop notifications off |
+
 ## Requirements
 
 - Claude Code 2.1.330 or later (plugins with `bin/`, headless `--permission-prompts`, `--max-budget-usd`).
-- `git`, `bash`, `jq`. Desktop notifications on macOS (`terminal-notifier` optional).
+- `git`, `bash` (the macOS one is enough), `jq`. Desktop notifications on macOS (`terminal-notifier` optional).
 - `labrat-autorun` finds `claude` on the PATH, else the binary of the VS Code extension; set `LABRAT_CLAUDE`
   otherwise.
 - The repository must be a trusted workspace (open Claude Code there once and accept the trust dialog): headless
@@ -92,8 +116,12 @@ The whole workflow, the item format, the statuses and what each agent does: [doc
 
 It never pushes, tags, releases or rewrites history: commits stay on your branch for you to review, push and merge.
 `/labrat:init` writes only inside the repository and moves what it replaces to `.private/attic/` instead of
-deleting it. The scientific critic sends only generic concept queries to the web, never code or names from your
-repository.
+deleting it. The scientific critic is instructed to send only generic concept queries to the web, never code or
+names from your repository.
+
+## Development
+
+`tests/run.sh` tests the scripts on fixture repositories (no dependencies beyond `git`, `jq` and `bash`).
 
 ## License
 

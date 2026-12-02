@@ -7,15 +7,16 @@ sessions, and with each agent's context kept small.
 ## The loop
 
 1. **Plan** in plan mode (the `labrat:planning` skill): a design doc, then an **initiative** in
-   `.private/initiatives/<slug>/` (plan, backlog, items).
-2. **Run** the items: `/labrat:autorun` runs them unattended, a fresh headless session per item. Each item goes
-   through a coder, a tester and a reviewer, with two automatic review rounds, and ends in a commit. There is no
-   gate per item. The run stops early only on a **blocking** finding or an environment failure.
-3. **Close**: the last items are the integration tests, a docs update per touched component, the **technical
-   review** and, if the plan says so, the **science review**. Each review opens a **gate** in your session, where you
-   decide its findings. Appended work runs again (with its own docs updates and technical round).
-4. **You** run the manual test steps of the review, then push, open the PR and merge yourself. Then move the
-   initiative's row to `INITIATIVES_DONE.md` as `merged` or `dropped` (or ask Claude to).
+   `.private/initiatives/<slug>/` (plan, backlog, items) with its branch name.
+2. **Run** the items: `/labrat:autorun` runs them unattended, a fresh headless session per item, on the initiative's
+   branch. Each item goes through a coder and a reviewer, with two automatic review rounds, and ends in a commit.
+   There is no gate per item. The run stops early only on a finding that **blocks** later items, or an environment
+   failure.
+3. **Close**: the last items are the integration tests, one docs update, the **technical review** and, if the plan
+   says so, the **science review**. Each review opens a **gate** in your session, where you decide its findings.
+   Appended work runs again (with its own docs update and technical round).
+4. **You** run the manual test steps of the review, then push, open the PR and merge yourself. Then set the
+   initiative's row to `merged` or `dropped` under **Finished** in `INITIATIVES.md` (or ask Claude to).
 
 **Maintenance** runs separately: `/labrat:maintenance` on a branch of its own.
 
@@ -24,8 +25,11 @@ sessions, and with each agent's context kept small.
 | Mode | When | What it does |
 |---|---|---|
 | new | No labrat config | Surveys the components, docs and infrastructure; asks about the scientific domains, the science review default, the critical criteria, the rule sets; writes the profile, the CLAUDE.md files, the settings, `check.sh` and the `.private/` skeleton |
-| adapt | An older copy of this workflow in `.claude/` | Moves what is specific to the repository into the profile and `-local` rule files, moves the copies to `.private/attic/`, renames the commands in CLAUDE.md files, converts the open initiatives |
-| check | After a labrat upgrade | Reports profile fields, rules, scripts and settings that are missing or stale |
+| check | After a labrat upgrade | Reports profile fields, rules, scripts and settings that are missing or stale, and converts the files an older labrat wrote to the current formats |
+
+`/labrat:migrate` handles a repository with an older, copied version of this workflow in `.claude/`: it moves what is
+specific to the repository into the profile and `-local` rule files, moves the copies to `.private/attic/`, renames
+the commands in CLAUDE.md files, and converts the open initiatives.
 
 ## The profile: `.claude/workflow.md`
 
@@ -43,75 +47,89 @@ where bugs hide, the literature), and `.claude/rules/`.
 ## Initiatives
 
 - **Manifest**: `.private/initiatives/INITIATIVES.md`, one row per initiative with its status, branch and goal:
-  `planning` → `running` → (`blocked` →) `gate` → `running` … → `review`. At most one initiative is `running`,
-  `blocked` or `gate`. Merged or dropped rows move to `INITIATIVES_DONE.md`. Its **To plan** table holds the next
-  steps you chose to keep.
+  `planning` → `running` → (`blocked` →) `gate` → `running` … → `review`, then `merged` or `dropped` under
+  **Finished**. At most one initiative is `running`, `blocked` or `gate`. Its **To plan** table holds the follow-ups
+  you sent to a future initiative.
 - **Folder** `initiatives/<slug>/`: `plan.md`, `BACKLOG.md` (the `Science review:` line, **Open** and **Done**
   tables: status, dependencies, one-line summaries; runs read only this to pick), the items `NN-<component>-<slug>.md`
   (they stay there when done), and the review files: `review.md`, `review-N.md` for later technical rounds,
   `science-review.md`.
+- **Tables**: cells may be plain or links; each template shows its row format in a comment.
 - **Item** (`templates/private/TEMPLATE.md`): **Kind** (`feature`, `sweep`, `integration`, `docs-update`,
   `technical-review`, `science-review`), **Touches**, a self-contained body, a **Done when** line, and a **Log**
-  filled by the run (Done, Left over, Deviations, Critical, Blocking, Rejected).
-- **Sizing**: one coherent change with its tests and docs, about 45 minutes of agent work; a vertical slice is one
-  item. No docs-only or one-liner items: fold them in, or group them into a sweep. Split only for two independent
-  Done when lines. Unknowns and measurements are settled while planning.
+  filled by the run (Done, Left over, Deviations, Critical, Rejected).
+- **Sizing**: the template holds the rules (about 45 minutes of agent work, one coherent change with its tests and
+  docs); planning, runs and gates refer to it.
 
 ## Running: `/labrat:autorun` and `/labrat:run`
 
 | Command | Effect |
 |---|---|
-| `/labrat:autorun [initiative]` | Starts `labrat-autorun` in the background and idles. At the stop it runs the gate here (or explains the stop), then restarts the driver if the initiative is running again |
+| `/labrat:autorun [initiative]` | Checks the branch (asking you if needed), starts `labrat-autorun` in the background and idles. At the stop it runs the gate here (or explains the stop), then restarts the driver if the initiative is running again |
 | `/labrat:run [initiative] [NN]` | One item in this session (the next one, or the one named); at a review item, the gate follows in the same session |
 | `/labrat:run maintenance NN` | One maintenance item |
 
 `labrat-autorun` runs `claude -p "/labrat:run --auto <initiative> <NN>"` per item, in `auto` permission mode with no
-prompts (anything that would ask is refused; the repository's deny rules apply). Each session writes one line to
-`.private/autorun.state`, and the driver goes on only after `committed`. It stops at a gate, a blocking finding, an
-environment failure, an item that comes back, or a cap (`LABRAT_MAX_ITEMS`, default 20 sessions;
-`LABRAT_MAX_BUDGET_USD` per session). Logs: `.private/logs/` (one JSON per session, with its id for
-`claude --resume`, and `autorun.log`). The headless sessions don't notify; the driver notifies once, when it stops.
+prompts (anything that would ask is refused; the repository's deny rules apply), with the allow rules of labrat's
+settings template except those that move between branches. Each session writes one line to
+`.private/autorun.state`, and the driver goes on only after `committed`. It stops at a gate, a blocked run, an
+environment failure (a wrong branch included), an item that comes back, or a cap. Its settings (`LABRAT_MODEL`,
+`LABRAT_MAX_BUDGET_USD`, `LABRAT_MAX_ITEMS`…) are in the README. Logs: `.private/logs/` (one JSON per session, with
+its id for `claude --resume`, and `autorun.log`). The headless sessions don't notify; the driver notifies once, when
+it stops.
+
+**The branch**: `labrat-branch` reads the initiative's branch from its row. On it, nothing happens. On the main
+branch with a clean tree, it switches to the branch, or creates it (after pulling the main branch when it has an
+upstream). Anything else needs you: `/labrat:run` and `/labrat:autorun` ask (switch, create here, run here, stop);
+an unattended session stops with an environment failure instead.
 
 What happens for a normal item:
 
-1. The orchestrator reads the profile, BACKLOG.md and the item, never the code. It sets the row to `doing`, and
-   warns if the branch is not the initiative's.
+1. The orchestrator reads the profile, BACKLOG.md and the item, never the code. It checks the branch and sets the
+   row to `doing`.
 2. **Preflight**, as the profile says (for example starting a dev stack).
-3. `labrat:coder` (Opus) implements the item, writes its tests, and keeps the docs correct.
-4. `labrat:tester` (Haiku) runs the unit tests, plus the other tests the item names, and reports.
-5. `labrat:reviewer` (Opus, read-only) reviews the diff: correctness and alignment, then testing.
-6. **Triage**: each finding becomes one of four classes.
-   - **fix**: it goes to the same coder, then to the tester again.
+3. `labrat:coder` (Opus) implements the item, writes its tests, keeps the docs correct, and runs `check.sh` before
+   reporting.
+4. The orchestrator runs `check.sh` (and the tests the item's **Done when** names). A failure goes back to the coder.
+5. `labrat:reviewer` (Opus, read-only) reviews the diff (correctness and alignment, then testing) and **classifies**
+   each finding, since it has read the code:
+   - **fix**: clear and within the item; it goes to the same coder, then the checks run again.
    - **critical**: a design choice; a contradiction of the plan or the conventions; or one of the profile's critical
      criteria. Logged for the gate, not fixed.
-   - **blocking**: going on would build on a wrong base (a false premise, a dropped approach, a critical finding a
-     later item depends on, or the profile's blocking criteria). Logged; the run stops after the commit and the
-     initiative is `blocked`.
-   - **reject**: logged with its reason.
+   - **critical, `blocks: NN`**: going on would build on a wrong base (a later item depends on it, or the profile's
+     blocking criteria). Logged; the run stops after the commit and the initiative is `blocked`.
+6. The orchestrator routes the findings as tagged. It rejects only a finding outside the item's scope, with its
+   reason, and may escalate a fix to critical, never the reverse.
 7. **Round 2**, only if there were fixes: the same reviewer checks them. Whatever is still unfixed becomes critical.
+   The fix passes and round 2 resume the same agents: they already hold the item and the code.
 8. The Log is filled in, small left-overs are folded into open items, the row moves to **Done**, and the item is
-   committed (never pushed).
+   committed (tracked changes plus the files the coder created; never pushed). Only the orchestrator commits: a hook
+   refuses git state changes from the agents, and the run undoes any commit that moved HEAD during an agent's pass.
+
+The **docs-update** item runs the docs-updater for each component it names whose docs drifted (`labrat-docs-facts`
+says which), then the checks, and commits each component's docs.
 
 ## Gates: `/labrat:gate`
 
 A gate asks you, with question dialogs, about one review file:
 
 - **Technical gate** (after each technical round): each critical finding `C` with the critic's options; then the
-  left-overs `L`, all at once ("accept the proposed destinations?") or one by one (append, maintenance, to plan,
+  follow-ups `F`, all at once ("accept the proposed destinations?") or one by one (append, maintenance, to plan,
   drop).
-- **Science gate** (after the optional science review): each scientific finding `S` with the critic's options.
-- **Final gate**: the gate that appends nothing, with no science review pending. It also asks about the next steps
-  `N` (to plan, maintenance, ignore), once, from the latest review file, which carries the complete list. Each
-  element appears in one list only.
+- **Science gate** (after the optional science review): each scientific finding `S` with the critic's options, then
+  its follow-ups `F`.
 - **Blocked run**: continue, append a fix item first, or pause.
 
-Appended elements become items numbered next (grouped per component), followed by a docs update per touched
-component and a technical round limited to the commits since the gate (`review-N.md`). Work appended from a science
-gate gets a technical round, never a second science round.
+Each gate settles all of its elements. When a gate appends nothing and no science review is pending, the initiative
+moves to `review`.
+
+Appended elements become items numbered next (grouped per component), followed by one docs update and a technical
+round limited to the commits since the gate (`review-N.md`). Work appended from a science gate gets a technical
+round, never a second science round.
 
 ## Maintenance: `/labrat:maintenance`
 
-The workspace is `.private/maintenance/BACKLOG.md` and its items, from review elements you sent there, or from you.
+The workspace is `.private/maintenance/BACKLOG.md` and its items, from review follow-ups you sent there, or from you.
 It needs a clean tree and then: creates `chore-maintenance-<date>` from an updated main branch (or resumes today's),
 solves up to 5 runnable items as `/labrat:run` does, runs `labrat:deps-updater` on the same branch, **stops for your
 review**, then runs the docs updates after your go. You push and merge.
@@ -121,7 +139,7 @@ review**, then runs the docs updates after your go. You push and merge.
 | Command | When | Result |
 |---|---|---|
 | `/labrat:docs-update <component>` | Outside an initiative, when a README drifted | The docs updated and left uncommitted for you to review |
-| `/labrat:science-review <component> [topic]` | For ideas or a critique of a component | `.private/notes/science-review-<date>[-<topic>].md`, then a gate for its next steps |
+| `/labrat:science-review <component> [topic]` | For ideas or a critique of a component | `.private/notes/science-review-<date>[-<topic>].md`, then a gate for its follow-ups |
 | `/labrat:deps [filter]` | When Dependabot PRs pile up, outside maintenance (clean tree) | Branch `chore-deps-<date>`: updates merged one at a time, breakages fixed, the rest reported as pending. Never pushed |
 
 ## Agents
@@ -132,12 +150,11 @@ The agents are generic: what is specific to a repository lives in its profile, i
 | Agent | Model | Role |
 |---|---|---|
 | `labrat:explore` | Haiku | Read-only search for planning, report of at most 15 lines |
-| `labrat:coder` | Opus | Implements one item, code and tests |
-| `labrat:tester` | Haiku | Runs the tests and reports; edits nothing |
-| `labrat:reviewer` | Opus | Read-only review of the diff: correctness and alignment, then testing |
+| `labrat:coder` | Opus | Implements one item, code and tests, and runs the checks before reporting |
+| `labrat:reviewer` | Opus | Read-only review of the diff, and the classification of its findings |
 | `labrat:docs-updater` | Opus | Docs correct and readable, once per component per initiative or maintenance run |
-| `labrat:technical-critic` | Sonnet | The technical review file: `C`, `L`, `N` elements, manual test steps, critique |
-| `labrat:scientific-critic` | Opus | The science review file (`S`, `N`), or a component note for `/labrat:science-review` |
+| `labrat:technical-critic` | Opus | The technical review file: `C`, `F`, manual test steps, critique |
+| `labrat:scientific-critic` | Opus | The science review file (`S`, `F`), or a component note for `/labrat:science-review` |
 | `labrat:deps-updater` | Sonnet | Dependabot updates on a new branch, or on the current one for maintenance |
 
 ## Scripts and hooks
@@ -146,23 +163,27 @@ On the PATH of Claude Code's Bash tool while the plugin is enabled:
 
 - `labrat-next-item [initiative | maintenance] [NN | path]` picks the item for a run. An initiative at `gate` or
   `blocked` holds the queue.
+- `labrat-branch [initiative]` puts the repository on the initiative's branch, or says why it cannot.
 - `labrat-autorun [initiative]` is the unattended driver.
 - `labrat-docs-facts <component>` lists mechanical documentation facts for the docs-updater; a repository adds its
   own with an executable `.claude/bin/docs-facts-extra`.
 - `labrat-sync-rules [--verbose]` copies the profile's rule sets into `.claude/rules/labrat/`.
 
-Hooks: `SessionStart` syncs the rules; `UserPromptSubmit` names run, gate and maintenance sessions; `Stop`,
-`Notification` and `PreToolUse` (questions, plan approval) send a desktop notification on macOS (silent in the
-headless sessions).
+Hooks: `PreToolUse` on Bash (`labrat-guard-git`) refuses git state changes (commit, push, reset, checkout, stash…)
+from labrat's agents, deps-updater excepted, so only the orchestrator commits; `SessionStart` syncs the rules; `UserPromptSubmit` names run, gate and maintenance sessions; `Stop`,
+`Notification` and `PreToolUse` (questions, plan approval) send a desktop notification on macOS, only in
+repositories set up with labrat (silent in the headless sessions, and everywhere with `LABRAT_NOTIFY=0`).
 
 The repository keeps `.claude/bin/check.sh` (its checks, one line per step, the last 40 lines of each failure, one
 check at a time through a lock in `.git/`) and anything its preflight needs.
 
 ## What keeps the context small
 
-- Orchestrators read backlogs, items and Logs, never code. Agents get paths, never pasted content, and return short
-  reports. Fix loops and round 2 resume the same agents. Checks run once per round, by the tester.
+- Orchestrators read backlogs, items and Logs, never code, and judge no code: the reviewer classifies its findings.
+  Agents get paths, never pasted content, and return short reports. Fix loops and round 2 resume the same agents.
+- The checks are a script whose output is a line per step: the orchestrator runs it, no agent is spawned for it.
 - Every item runs in a fresh session; the session that drives `/labrat:autorun` holds only state lines and gates.
+- Docs are updated once per initiative, and only for the components whose docs drifted.
 - Component CLAUDE.md files point to the README instead of importing it; rules load only for matching files.
 - Searches run on Haiku. There is no Plan agent by default.
 - The science review runs only when the plan asks for it.
@@ -173,8 +194,7 @@ check at a time through a lock in `.git/`) and anything its preflight needs.
 .private/
   plans/                 # plan-mode drafts; an approved plan moves into its initiative
   initiatives/
-    INITIATIVES.md       # manifest of open initiatives and the To plan table
-    INITIATIVES_DONE.md  # merged or dropped initiatives
+    INITIATIVES.md       # open initiatives, the To plan table, Finished
     <slug>/
       plan.md
       BACKLOG.md         # Science review line, Open / Done tables
@@ -186,5 +206,5 @@ check at a time through a lock in `.git/`) and anything its preflight needs.
   notes/                 # science reviews of components, other notes
   logs/                  # autorun session logs and autorun.log
   autorun.state          # the last run's state line
-  attic/                 # files replaced by /labrat:init
+  attic/                 # files replaced by /labrat:init or /labrat:migrate
 ```

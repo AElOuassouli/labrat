@@ -1,0 +1,53 @@
+#!/usr/bin/env bash
+# Put the repository on an initiative's branch before a run.
+# Usage: labrat-branch [initiative | maintenance]
+#   initiative: default the `running`, `gate` or `blocked` row of INITIATIVES.md, else the only `planning` row.
+#   maintenance: not checked (/labrat:maintenance has its own branch step).
+# The branch is the Branch cell of the initiative's row; the main branch is the profile's `main-branch`.
+#   - already on it: nothing to do;
+#   - on the main branch with a clean tree: switch to the branch if it exists (locally or on origin), else pull the
+#     main branch (when it has an upstream; on failure, go on from the local one) and create the branch;
+#   - anything else (another branch, uncommitted changes, no branch named): the user decides.
+# Prints one line. Exit 0 on the branch, 1 when the user must decide (the line says why).
+set -uo pipefail
+here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
+cd "$(git rev-parse --show-toplevel)" || exit 1
+# shellcheck source=../lib/labrat-manifest.sh
+. "$here/../lib/labrat-manifest.sh"
+
+[ "${1:-}" = maintenance ] && { echo "maintenance: branch not checked"; exit 0; }
+
+initiative=${1:-}
+if [ -z "$initiative" ]; then
+  initiative=$(labrat_with_status running; labrat_with_status gate; labrat_with_status blocked)
+  initiative=$(printf '%s\n' "$initiative" | grep . | head -1)
+  if [ -z "$initiative" ]; then
+    planning=$(labrat_with_status planning)
+    [ "$(printf '%s' "$planning" | grep -c .)" = 1 ] && initiative=$planning
+  fi
+  [ -n "$initiative" ] || { echo "no running or single planning initiative in $labrat_manifest"; exit 1; }
+fi
+
+branch=$(labrat_branch_of "$initiative")
+[ -n "$branch" ] || { echo "no branch for $initiative in $labrat_manifest"; exit 1; }
+main=$(labrat_main_branch)
+current=$(git branch --show-current)
+
+[ "$current" = "$branch" ] && { echo "on $branch"; exit 0; }
+if [ "$current" != "$main" ]; then
+  echo "on ${current:-a detached HEAD}, the branch of $initiative is $branch"; exit 1
+fi
+if [ -n "$(git status --porcelain)" ]; then
+  echo "$main has uncommitted changes, the branch of $initiative is $branch"; exit 1
+fi
+
+if git show-ref --verify --quiet "refs/heads/$branch" || git show-ref --verify --quiet "refs/remotes/origin/$branch"; then
+  git switch --quiet "$branch" 2>/dev/null || { echo "could not switch to $branch"; exit 1; }
+  echo "switched to $branch"; exit 0
+fi
+note=""
+if git rev-parse --abbrev-ref --symbolic-full-name '@{upstream}' >/dev/null 2>&1; then
+  git pull --ff-only --quiet >/dev/null 2>&1 || note=" (pull failed: from the local $main)"
+fi
+git switch --quiet -c "$branch" 2>/dev/null || { echo "could not create $branch"; exit 1; }
+echo "created $branch from $main$note"

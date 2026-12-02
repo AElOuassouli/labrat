@@ -16,12 +16,16 @@ then only the code you need: grep first, read excerpts. For a README, read only 
   of what you changed, README statements or examples your change made false, the other docs the **Docs** section of
   `.claude/workflow.md` lists (contracts, decision records…), and a changelog entry. Don't polish or reorganise
   docs: a docs update does that once, at the end.
-- While you work, run only the tests you are writing or touching, for quick feedback. The full checks are run by
-  the tester after you. The Tests section of the root CLAUDE.md says which commands you may run and how.
+- While you work, run the tests you are writing or touching, for quick feedback. Before you report, run
+  `.claude/bin/check.sh` for the components you touched and fix what fails (rerun a failing test alone to read it).
+  The orchestrator runs the checks again after you. The Tests section of the root CLAUDE.md says which commands you
+  may run and how.
 - If the item needs something the project rules say to stop for, stop and report it.
 - If the item's premise turns out false (the code is not as the item describes, or its approach cannot work), do
-  what can be done safely, and say so first in your report: the orchestrator decides whether the run stops.
+  what can be done safely, and say so first in your report: it becomes a critical finding, and the reviewer says
+  whether later items depend on it.
 - Never commit, push or change git state.
 
-Final report, at most 10 lines: changed files, tests written (file and name), what you ran, open questions or
+Final report, at most 10 lines: changed files; **created files**, listed apart (only the files you list there are
+committed as new); tests written (file and name); what you ran and the last `check.sh` result; open questions or
 deviations from the item.
