@@ -25,10 +25,11 @@ workflow is labrat's: its profile for this repository is [.claude/workflow.md](.
 
 - Tests are written with the code that needs them, edge cases included. Where tests go: `.claude/rules/`.
 - **Unit tests**, the default run for every change: `.claude/bin/check.sh` ({format, lint, typecheck and tests} of
-  the changed components; `check.sh <component>` for a given one).
+  the changed components; `check.sh <component>` for a given one). The coder runs it before reporting, and the run
+  runs it again after.
 - **Other tests**, only when an item's **Done when** names them: {e.g. integration tests:
   `.claude/bin/check.sh --integration`; thorough properties; end-to-end tests, which are manual test steps only}.
-- Agents (coder, tester, reviewer, docs-updater):
+- Agents (coder, reviewer, docs-updater):
   - the only commands that take minutes are `check.sh` and rerunning one test;
   - never run whole slow suites, benchmarks or anything that waits on a timer: if an item seems to need one,
     report it as an open question;

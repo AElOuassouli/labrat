@@ -5,14 +5,17 @@
 #
 # Each session ends by writing one line to .private/autorun.state:
 #   committed <item> | gate <review file> | blocked <item> <reason> | env <item> <reason> | empty <reason>
-# The driver goes on only after `committed`.
+# The driver goes on only after `committed`. Before the first session it checks the branch (labrat-branch).
 #
-# Exit: 0 gate or empty, 3 blocked, 4 environment failure, 5 stuck (a loop, a missing state, unmet dependencies,
-# the item cap), 2 usage or setup error. The last line printed is the summary; .private/autorun.state keeps the state.
+# Exit: 0 gate or empty, 3 blocked, 4 environment failure (a wrong branch included), 5 stuck (an item that comes
+# back, a missing state, unmet dependencies, the item cap), 2 usage or setup error. The last line printed is the
+# summary; .private/autorun.state keeps the state.
 #
 # Environment:
 #   LABRAT_MAX_ITEMS          sessions per call (default 20)
-#   LABRAT_MAX_BUDGET_USD     spending cap per session, passed as --max-budget-usd (default: none)
+#   LABRAT_MAX_BUDGET_USD     spending cap per session, passed as --max-budget-usd (default 10; 0 for none)
+#   LABRAT_MODEL              model of the sessions' orchestrator, passed as --model (default sonnet: it routes the
+#                             reviewer's findings and reads no code; set it empty for your default model)
 #   LABRAT_PERMISSION_MODE    permission mode of the sessions (default auto; dontAsk for allowlist only)
 #   LABRAT_ALLOWED_TOOLS      extra tools to allow, space-separated rules (the repo's settings.json applies too)
 #   LABRAT_CLAUDE             the claude binary (default: claude on PATH, else the newest VS Code extension's)
@@ -24,6 +27,8 @@ cd "$(git rev-parse --show-toplevel)" || exit 2
 
 target=${1:-}
 max_items=${LABRAT_MAX_ITEMS:-20}
+budget=${LABRAT_MAX_BUDGET_USD:-10}
+model=${LABRAT_MODEL-sonnet}
 mode=${LABRAT_PERMISSION_MODE:-auto}
 state=.private/autorun.state
 logs=.private/logs
@@ -60,15 +65,17 @@ finish() {
 trap finish EXIT
 trap 'summary="labrat-autorun: interrupted"; code=130; exit 130' INT TERM
 
-allowed=(Read Grep Glob Edit Write Agent Skill TodoWrite
-  "Bash(labrat-next-item:*)" "Bash(labrat-docs-facts:*)" "Bash(labrat-sync-rules:*)"
-  "Bash(git status:*)" "Bash(git diff:*)" "Bash(git log:*)" "Bash(git show:*)" "Bash(git rev-parse:*)"
-  "Bash(git branch --show-current)" "Bash(git add:*)" "Bash(git commit:*)" "Bash(date:*)"
-  "Bash(.claude/bin/check.sh:*)")
+# The tools the sessions may use: labrat's allow rules (the settings template /labrat:init installs) except the ones
+# that move between branches (an item never does; maintenance and deps run interactively), plus the built-in tools
+# and the extra rules of LABRAT_ALLOWED_TOOLS.
+allowed=(Read Grep Glob Edit Write Agent SendMessage Skill TodoWrite)
+while IFS= read -r rule; do [ -n "$rule" ] && allowed+=("$rule"); done < <(
+  jq -r '.permissions.allow[]' "$here/../templates/claude/settings.json" |
+    grep -vE '^Bash\(git (fetch|switch|pull|merge|checkout)')
 # shellcheck disable=SC2206
 [ -n "${LABRAT_ALLOWED_TOOLS:-}" ] && allowed+=(${LABRAT_ALLOWED_TOOLS})
 
-previous=""
+started=" "
 count=0
 while :; do
   if [ "$count" -ge "$max_items" ]; then
@@ -84,21 +91,31 @@ while :; do
     esac
     break
   fi
-  if [ "$item" = "$previous" ]; then
-    summary="labrat-autorun: $item came back after its session: stopping (see its Log and $logs)"
-    code=5; break
-  fi
-  previous=$item
+  # An item runs once per call: after its session it is Done, or the run stopped. Seeing it again means a loop.
+  case "$started" in
+    *" $item "*)
+      summary="labrat-autorun: $item came back after its session: stopping (see its Log and $logs)"
+      code=5; break ;;
+  esac
+  started="$started$item "
   count=$((count + 1))
 
   folder=$(basename "$(dirname "$item")")
   number=$(basename "$item" | grep -oE '^[0-9]+')
   [ "$(dirname "$item")" = .private/maintenance ] && folder=maintenance
+
+  if [ "$count" -eq 1 ] && ! branch=$("$here"/labrat-branch "$folder"); then
+    echo "env $item branch: $branch" >"$state"
+    summary="labrat-autorun: wrong branch: $branch (run /labrat:autorun to choose, or switch yourself)"
+    code=4; break
+  fi
+
   log="$logs/$(date +%Y%m%d-%H%M%S)-$folder-$number.json"
   rm -f "$state"
   options=(-p "/labrat:run --auto $folder $number" --output-format json -n "labrat $folder/$number"
     --permission-mode "$mode" --permission-prompts none --allowedTools "${allowed[@]}")
-  [ -n "${LABRAT_MAX_BUDGET_USD:-}" ] && options+=(--max-budget-usd "$LABRAT_MAX_BUDGET_USD")
+  [ -n "$model" ] && options+=(--model "$model")
+  [ "$budget" != 0 ] && options+=(--max-budget-usd "$budget")
   [ -n "${LABRAT_PLUGIN_DIR:-}" ] && options+=(--plugin-dir "$LABRAT_PLUGIN_DIR")
   echo "$(date '+%F %T') start $item" >>"$journal"
   LABRAT_AUTORUN=1 "$claude" "${options[@]}" </dev/null >"$log" 2>"${log%.json}.err"

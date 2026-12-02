@@ -1,0 +1,274 @@
+#!/usr/bin/env bash
+# Tests for labrat's scripts, on fixture repositories in a temporary folder. No dependencies beyond git, jq, bash.
+# Usage: tests/run.sh
+set -uo pipefail
+labrat=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
+bin=$labrat/bin
+work=$(mktemp -d); trap 'rm -rf "$work"' EXIT
+export GIT_CONFIG_GLOBAL=/dev/null GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@t GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@t
+export LABRAT_NOTIFY=0
+passed=0 failed=0
+
+check() { # name, expected, actual
+  if [ "$2" = "$3" ]; then passed=$((passed + 1)); else
+    failed=$((failed + 1)); printf 'FAIL %s\n  expected: %s\n  actual:   %s\n' "$1" "$2" "$3"
+  fi
+}
+
+# A repository with a profile, a manifest and one initiative `foo` (branch feat-foo).
+# Usage: repo <name> <manifest initiative cell> <status>; then rows with backlog_row.
+repo() {
+  local dir=$work/$1
+  mkdir -p "$dir/.private/initiatives/foo" "$dir/.private/maintenance" "$dir/.claude"
+  cd "$dir" || exit 1
+  git init -q -b main
+  printf '.private/\n' >.gitignore
+  printf 'profile: 1\nmain-branch: main\nrules: numerics\n' >.claude/workflow.md
+  git add -A && git commit -qm init
+  cat >.private/initiatives/INITIATIVES.md <<EOF
+# Initiatives
+
+| Initiative | Status | Branch | Goal |
+| --- | --- | --- | --- |
+| $2 | $3 | \`feat-foo\` | g |
+
+## To plan
+
+| Initiative | Description |
+| --- | --- |
+| running | not a row of the table above |
+EOF
+  printf '## Open\n\n| # | Item | Component | Status | Depends on | Summary |\n|---|---|---|---|---|---|\n' \
+    >.private/initiatives/foo/BACKLOG.md
+}
+backlog_row() { # number, item cell, status, dependencies
+  local file=.private/initiatives/foo/BACKLOG.md
+  printf '| %s | %s | core | %s | %s | s |\n' "$1" "$2" "$3" "$4" >>"$file"
+}
+done_section() { printf '\n## Done\n\n| # | Item | Component | Finished | Summary |\n|---|---|---|---|---|\n' >>.private/initiatives/foo/BACKLOG.md; }
+done_row() { printf '| %s | %s | core | 2026-12-01 | s |\n' "$1" "$2" >>.private/initiatives/foo/BACKLOG.md; }
+item() { touch ".private/initiatives/foo/$1"; }
+
+# --- labrat-next-item
+
+repo plain foo running
+item 01-core-a.md; item 02-core-b.md
+backlog_row 01 01-core-a.md todo ""
+backlog_row 02 02-core-b.md todo 01
+check "next-item: plain cells" ".private/initiatives/foo/01-core-a.md" "$("$bin"/labrat-next-item)"
+
+repo linked "[foo](foo/)" running
+item 01-core-a.md
+backlog_row 01 "[01-core-a.md](01-core-a.md)" todo ""
+check "next-item: link cells" ".private/initiatives/foo/01-core-a.md" "$("$bin"/labrat-next-item)"
+
+repo fallback foo running
+item 01-core-a.md
+backlog_row 01 "core a" todo ""
+check "next-item: cell names no file, falls back to NN-*.md" ".private/initiatives/foo/01-core-a.md" "$("$bin"/labrat-next-item)"
+
+repo missing foo running
+backlog_row 01 "core a" todo ""
+out=$("$bin"/labrat-next-item); status=$?
+check "next-item: no item file exits 1" "1" "$status"
+case "$out" in *"no item file"*) out=ok ;; esac
+check "next-item: no item file never prints a folder" "ok" "$out"
+
+repo doing foo running
+item 01-core-a.md; item 02-core-b.md
+backlog_row 01 01-core-a.md todo ""
+backlog_row 02 02-core-b.md doing ""
+check "next-item: doing first" ".private/initiatives/foo/02-core-b.md" "$("$bin"/labrat-next-item)"
+
+repo deps foo running
+item 01-core-a.md; item 02-core-b.md; item 03-core-c.md
+backlog_row 02 02-core-b.md todo 01
+backlog_row 03 03-core-c.md todo "01, 02"
+done_section; done_row 01 01-core-a.md
+check "next-item: dependencies in Done" ".private/initiatives/foo/02-core-b.md" "$("$bin"/labrat-next-item)"
+
+repo unmet foo running
+item 02-core-b.md
+backlog_row 02 02-core-b.md todo 01
+check "next-item: unmet dependency" "02 blocked by 01" "$("$bin"/labrat-next-item)"
+
+repo gate foo gate
+item 01-core-a.md; backlog_row 01 01-core-a.md todo ""
+check "next-item: gate holds the queue" "foo waits at its review gate: /labrat:gate" "$("$bin"/labrat-next-item)"
+
+repo blocked foo blocked
+check "next-item: blocked holds the queue" "foo is blocked: see its BACKLOG.md and the last item's Log" "$("$bin"/labrat-next-item)"
+
+repo planning foo planning
+item 01-core-a.md; backlog_row 01 01-core-a.md todo ""
+check "next-item: the only planning initiative" ".private/initiatives/foo/01-core-a.md" "$("$bin"/labrat-next-item)"
+
+repo explicit foo running
+item 01-core-a.md; item 12-core-l.md
+check "next-item: explicit NN" ".private/initiatives/foo/12-core-l.md" "$("$bin"/labrat-next-item foo 12)"
+
+repo empty foo running
+check "next-item: backlog empty" "backlog empty: foo" "$("$bin"/labrat-next-item)"
+
+repo maintenance foo running
+printf '## Open\n\n| # | Item | Component | Status | Depends on | Summary |\n|---|---|---|---|---|---|\n| 03 | 03-core-m.md | core | todo | | s |\n' \
+  >.private/maintenance/BACKLOG.md
+touch .private/maintenance/03-core-m.md
+check "next-item: maintenance" ".private/maintenance/03-core-m.md" "$("$bin"/labrat-next-item maintenance)"
+
+repo templates foo running
+cp "$labrat/templates/private/INITIATIVES.md" .private/initiatives/INITIATIVES.md
+cp "$labrat/templates/private/BACKLOG.md" .private/initiatives/foo/BACKLOG.md
+check "next-item: the templates' example rows are not rows" "no running or planning initiative" "$("$bin"/labrat-next-item)"
+check "next-item: the BACKLOG template's example row is not a row" "backlog empty: foo" "$("$bin"/labrat-next-item foo)"
+
+# --- labrat-branch
+
+repo branch-on foo running
+git switch -q -c feat-foo
+check "branch: already on it" "on feat-foo" "$("$bin"/labrat-branch)"
+
+repo branch-create foo running
+check "branch: created from a clean main (no upstream)" "created feat-foo from main" "$("$bin"/labrat-branch)"
+check "branch: now on it" "feat-foo" "$(git branch --show-current)"
+
+repo branch-switch foo running
+git branch feat-foo
+check "branch: switched to an existing branch" "switched to feat-foo" "$("$bin"/labrat-branch foo)"
+
+repo branch-pull foo running
+git clone -q --bare . "$work/branch-pull-origin.git"
+git remote add origin "$work/branch-pull-origin.git" && git fetch -q origin && git branch -q -u origin/main
+rm -rf "$work/branch-pull-origin.git"
+check "branch: pull fails, goes on from local main" "created feat-foo from main (pull failed: from the local main)" "$("$bin"/labrat-branch)"
+
+repo branch-dirty foo running
+touch stray.txt
+out=$("$bin"/labrat-branch); status=$?
+check "branch: dirty main asks" "1|main has uncommitted changes, the branch of foo is feat-foo" "$status|$out"
+
+repo branch-other foo running
+git switch -q -c other
+out=$("$bin"/labrat-branch); status=$?
+check "branch: another branch asks" "1|on other, the branch of foo is feat-foo" "$status|$out"
+
+repo branch-none foo running
+sed -i.bak 's/`feat-foo`/ /' .private/initiatives/INITIATIVES.md
+out=$("$bin"/labrat-branch); status=$?
+check "branch: no branch named asks" "1|no branch for foo in .private/initiatives/INITIATIVES.md" "$status|$out"
+
+repo branch-gate foo gate
+git switch -q -c feat-foo
+check "branch: an initiative at gate" "on feat-foo" "$("$bin"/labrat-branch)"
+
+check "branch: maintenance is not checked" "maintenance: branch not checked" "$("$bin"/labrat-branch maintenance)"
+
+# --- labrat-guard-git
+
+guard() { # agent_type, command; prints the exit code
+  jq -cn --arg a "$1" --arg c "$2" '{tool_name: "Bash", tool_input: {command: $c}} + (if $a == "" then {} else {agent_type: $a} end)' |
+    "$bin"/labrat-guard-git 2>/dev/null
+  echo $?
+}
+for case in \
+  "2|coder|git commit -m x" \
+  "2|labrat:coder|git add -A && git commit -qm x" \
+  "2|coder|git -C sub -c user.name=x commit -m x" \
+  "2|coder|sh -c \"git commit -m x\"" \
+  "2|coder|echo \$(git stash)" \
+  "2|coder|/usr/bin/git push origin main" \
+  "2|docs-updater|git reset --soft HEAD~1" \
+  "2|reviewer|git checkout -- file.py" \
+  "2|coder|git branch -D old" \
+  "0|coder|git status --porcelain" \
+  "0|reviewer|git diff -- src/commit.py" \
+  "0|reviewer|git log --grep commit --format=%B" \
+  "0|coder|git branch --show-current" \
+  "0|coder|.claude/bin/check.sh core" \
+  "0||git commit -m orchestrator" \
+  "0|deps-updater|git merge --no-ff --no-commit origin/dependabot/x" \
+  "0|labrat:deps-updater|git commit --no-edit" \
+  "0|Explore|git commit -m other-plugin"; do
+  expected=${case%%|*}; rest=${case#*|}; agent=${rest%%|*}; command=${rest#*|}
+  check "guard-git: [${agent:-main}] $command" "$expected" "$(guard "$agent" "$command")"
+done
+
+# --- labrat-sync-rules
+
+repo rules foo running
+mkdir -p .claude/rules/labrat && echo old >.claude/rules/labrat/rust.md
+CLAUDE_PROJECT_DIR=$PWD "$bin"/labrat-sync-rules
+check "sync-rules: copies the named set" "yes" "$(cmp -s "$labrat/rules/numerics.md" .claude/rules/labrat/numerics.md && echo yes)"
+check "sync-rules: removes the others" "no" "$([ -f .claude/rules/labrat/rust.md ] && echo yes || echo no)"
+
+# --- labrat-autorun, with a fake claude that writes a chosen state line per session
+
+fake=$work/fake-claude
+cat >"$fake" <<'EOF'
+#!/usr/bin/env bash
+# Writes the next line of $FAKE_STATES as the session's state; `move` also moves the row to Done.
+n=$(cat "$FAKE_COUNT" 2>/dev/null || echo 0); n=$((n + 1)); echo "$n" >"$FAKE_COUNT"
+echo "$*" >>"$FAKE_ARGS"
+line=$(sed -n "${n}p" "$FAKE_STATES")
+item=$(printf '%s' "$*" | grep -oE 'run --auto [^ ]+ [0-9]+' | awk '{print $4}')
+case "$line" in
+  move) sed -i.bak "/^| $item /s/| todo |/| done-moved |/" .private/initiatives/foo/BACKLOG.md
+        printf '| %s | x | core | d | s |\n' "$item" >>.private/initiatives/foo/BACKLOG.md
+        echo "committed x" >.private/autorun.state ;;
+  none) ;;
+  *) echo "$line" >.private/autorun.state ;;
+esac
+echo '{"session_id":"s","total_cost_usd":0}'
+EOF
+chmod +x "$fake"
+autorun() { # states...; prints exit code
+  printf '%s\n' "$@" >"$work/states"; rm -f "$work/count" "$work/args"
+  FAKE_STATES=$work/states FAKE_COUNT=$work/count FAKE_ARGS=$work/args LABRAT_CLAUDE=$fake \
+    "$bin"/labrat-autorun >/dev/null 2>&1
+  echo $?
+}
+
+repo autorun-gate foo running
+git switch -q -c feat-foo
+item 01-core-a.md; item 02-core-b.md
+backlog_row 01 01-core-a.md todo ""
+backlog_row 02 02-core-b.md todo 01
+done_section
+check "autorun: committed then gate exits 0" "0" "$(autorun move "gate review.md")"
+check "autorun: two sessions" "2" "$(cat "$work/count")"
+check "autorun: passes the default model and budget" "yes" \
+  "$(grep -q -- '--model sonnet' "$work/args" && grep -q -- '--max-budget-usd 10' "$work/args" && echo yes)"
+check "autorun: no branch-moving rule in the allowlist" "no" "$(grep -q 'git switch' "$work/args" && echo yes || echo no)"
+
+repo autorun-loop foo running
+git switch -q -c feat-foo
+item 01-core-a.md; backlog_row 01 01-core-a.md todo ""
+check "autorun: an item that comes back stops it" "5" "$(autorun "committed x" "committed x")"
+check "autorun: one session before the loop guard" "1" "$(cat "$work/count")"
+
+repo autorun-blocked foo running
+git switch -q -c feat-foo
+item 01-core-a.md; backlog_row 01 01-core-a.md todo ""
+check "autorun: blocked exits 3" "3" "$(autorun "blocked x reason")"
+
+repo autorun-nostate foo running
+git switch -q -c feat-foo
+item 01-core-a.md; backlog_row 01 01-core-a.md todo ""
+check "autorun: no state exits 5" "5" "$(autorun none)"
+
+repo autorun-branch foo running
+git switch -q -c other
+item 01-core-a.md; backlog_row 01 01-core-a.md todo ""
+check "autorun: wrong branch exits 4 before any session" "4|0" "$(autorun "committed x")|$(cat "$work/count" 2>/dev/null || echo 0)"
+
+repo autorun-budget foo running
+git switch -q -c feat-foo
+item 01-core-a.md; backlog_row 01 01-core-a.md todo ""
+printf '%s\n' "gate r" >"$work/states"; rm -f "$work/count" "$work/args"
+FAKE_STATES=$work/states FAKE_COUNT=$work/count FAKE_ARGS=$work/args LABRAT_CLAUDE=$fake LABRAT_MAX_BUDGET_USD=0 \
+  LABRAT_MODEL= "$bin"/labrat-autorun >/dev/null 2>&1
+check "autorun: budget 0 and an empty model pass neither" "no" \
+  "$(grep -qE -- '--max-budget-usd|--model' "$work/args" && echo yes || echo no)"
+
+echo "$passed passed, $failed failed"
+[ "$failed" -eq 0 ]

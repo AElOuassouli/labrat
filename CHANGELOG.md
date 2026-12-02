@@ -6,6 +6,59 @@ that breaks existing initiatives or profiles is a major one.
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-02
+
+### Added
+
+- `labrat-branch`: runs start on the initiative's branch. On a clean main branch it switches to the branch or creates
+  it (pulling the main branch first when it has an upstream); otherwise `/labrat:run` and `/labrat:autorun` ask, and
+  an unattended session stops with an environment failure. Planning proposes the branch name.
+- `/labrat:migrate`, the former `adapt` mode of `/labrat:init`.
+- `LABRAT_MODEL` (default `sonnet`) for the orchestrator of unattended sessions; `LABRAT_NOTIFY=0`.
+- `labrat-guard-git`, a PreToolUse hook: labrat's agents (all but deps-updater) cannot change git state (commit,
+  push, reset, checkout, stash…), whatever the allow rules say; only the orchestrator commits. As a backstop, a run
+  checks that HEAD did not move during a coder or docs-updater pass, and undoes such a commit with
+  `git reset --soft` (now in the settings template's allow rules).
+- `tests/run.sh`: tests of the scripts on fixture repositories.
+
+### Changed
+
+- The reviewer classifies its findings (`fix`, `critical`, `blocks: NN`): it is the agent that read the code. The
+  orchestrator routes them, and rejects only findings outside the item's scope.
+- **Blocking** is a tag on a critical finding (`blocks: NN`), no longer a class of its own; the Log has no separate
+  **Blocking** line.
+- Review files have one **Follow-ups** list (`F`) instead of **Left-overs** (`L`), **Next steps** (`N`) and **Next
+  questions**. Each gate settles its own follow-ups: there is no final gate for next steps.
+- The orchestrator runs `check.sh` itself; the coder runs it before reporting.
+- One docs-update item per initiative, naming its components; components whose docs did not drift are skipped, and
+  docs updates get no reviewer pass.
+- The technical critic runs on Opus, and lists only the rules the work breaks.
+- `LABRAT_MAX_BUDGET_USD` defaults to 10 per session (`0` for none).
+- `labrat-autorun` takes its allow rules from the settings template, and stops when an item comes back at any point
+  of a call (not only twice in a row).
+- Notifications fire only in repositories set up with labrat.
+- The sizing rules live in the item template only.
+
+### Removed
+
+- The `tester` agent.
+- `INITIATIVES_DONE.md`: finished initiatives stay in `INITIATIVES.md`, under **Finished**.
+- The `initiative-review` kind (`/labrat:migrate` renames it).
+
+### Fixed
+
+- `labrat-next-item` read the manifest and backlog cells only as links: a plain initiative cell found nothing, and a
+  plain item cell returned the folder instead of an item. Plain cells work now, an item cell that names no file
+  falls back to the file numbered like the row, and a row with no file is an error.
+- Runs stage tracked changes and the files the coder created, instead of `git add -A`.
+
+### Upgrading
+
+Move the pin to `v0.2.0`, update the plugin, restart Claude Code, then run `/labrat:init check`. It adds the
+`labrat-branch` and `git reset --soft` allow rules, removes the tester from the root CLAUDE.md, gives each open
+initiative a branch, moves `INITIATIVES_DONE.md` into **Finished**, and converts review files waiting at a gate
+(`L`/`N` to `F`) and **Blocking** Log lines, each with your approval.
+
 ## [0.1.1] - 2026-12-02
 
 ### Changed

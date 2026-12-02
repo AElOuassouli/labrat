@@ -47,21 +47,20 @@ list.
 
 1. **Scientific findings to decide** (`S1`…): problems that need the user's decision (a wrong definition, a claim
    with no evidence, a semantic mismatch). Give each one the item or `path:line`, the problem, the options labelled
-   `A`, `B`… with their consequences, and your recommendation. Don't repeat a technical `C` or `L`: refer to it.
+   `A`, `B`… with their consequences, and your recommendation. Don't repeat a technical `C` or `F`: refer to it.
 2. **Critique**: subsections Definitions, Semantics, Tests as evidence, Literature, Claims.
-3. **Next steps** (`N1`…): the latest technical review's next steps that still hold (renumbered, "from `<file>`
-   `N<k>`"), plus at most 5 of your own, one line each with why. This list is complete: the user decides it at the
-   final gate from this file, unless a later technical round replaces it. A next step that restates an `S` finding
-   is removed from the list: that finding says "(also a next step)" instead. Nothing about `.private/` bookkeeping.
-4. **Next questions**: open research questions worth a future initiative, one line each. They are not asked about.
+3. **Follow-ups** (`F1`…): at most 5, one line each: what, why, and a proposed destination (**append**,
+   **maintenance**, **to plan**, **drop** with the reason). Open research questions worth a future initiative are
+   follow-ups with the destination **to plan**. Don't repeat the technical reviews' follow-ups (their gates settled
+   them) or an `S` finding. Nothing about `.private/` bookkeeping.
 
 **Component mode**: the note, with sections Critique (the same subsections), Comparison with the field, Ideas, and
-Proposed next steps (ranked).
+Follow-ups (ranked, each with a proposed destination: **maintenance**, **to plan** or **drop**).
 
 Give `path:line`, a test name or a reference for every claim. Don't praise.
 
 ## Final report (at most 5 lines)
 
-The file written, the number of `S` findings (initiative mode) or the top three ideas (component mode), and the one
-point that matters most. In component mode, then the proposed next steps, one line each, so the main session can ask
-the user which to keep.
+The file written, the counts of `S` and `F` (initiative mode) or the top three ideas (component mode), and the one
+point that matters most. In component mode, then the follow-ups, one line each, so the main session can ask the user
+where each goes.

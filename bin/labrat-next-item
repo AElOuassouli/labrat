@@ -6,19 +6,15 @@
 #   `maintenance` reads .private/maintenance/ instead.
 #   no item: the folder's `doing` row, else the lowest-numbered `todo` row whose dependencies are all in Done.
 #   NN or a path: that item's file.
+# Table cells may be links (`[01-core-x.md](01-core-x.md)`) or plain text; an Item cell that names no file in the
+# folder falls back to the file numbered like the row (`NN-*.md`).
 # Exit 1 (with the reason on stdout) if no item is runnable or nothing matches.
 set -uo pipefail
+here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 cd "$(git rev-parse --show-toplevel)"
+# shellcheck source=../lib/labrat-manifest.sh
+. "$here/../lib/labrat-manifest.sh"
 root=.private/initiatives
-manifest=$root/INITIATIVES.md
-
-# Initiatives with a given status, from the manifest: | [slug](...) | status | ...
-with_status() {
-  awk -F'|' -v wanted="$1" '$2 ~ /\[/ {
-    status = $3; gsub(/ /, "", status); if (status != wanted) next
-    match($2, /\[[^]]*\]/); print substr($2, RSTART + 1, RLENGTH - 2)
-  }' "$manifest"
-}
 
 initiative=""
 directory=""
@@ -32,14 +28,14 @@ argument="${1:-}"
 if [ -n "$argument" ] && [ -f "$argument" ]; then echo "$argument"; exit 0; fi
 
 if [ -z "$initiative" ]; then
-  [ -f "$manifest" ] || { echo "no $manifest"; exit 1; }
-  waiting=$(with_status gate | head -1)
+  [ -f "$labrat_manifest" ] || { echo "no $labrat_manifest"; exit 1; }
+  waiting=$(labrat_with_status gate | head -1)
   [ -n "$waiting" ] && { echo "$waiting waits at its review gate: /labrat:gate"; exit 1; }
-  waiting=$(with_status blocked | head -1)
+  waiting=$(labrat_with_status blocked | head -1)
   [ -n "$waiting" ] && { echo "$waiting is blocked: see its BACKLOG.md and the last item's Log"; exit 1; }
-  initiative=$(with_status running | head -1)
+  initiative=$(labrat_with_status running | head -1)
   if [ -z "$initiative" ]; then
-    planning=$(with_status planning)
+    planning=$(labrat_with_status planning)
     if [ "$(printf '%s' "$planning" | grep -c .)" = 1 ]; then initiative=$planning
     elif [ -n "$planning" ]; then echo "no running initiative; planning: $(echo $planning)"; exit 1
     else echo "no running or planning initiative"; exit 1
@@ -50,45 +46,58 @@ fi
 backlog=$directory/BACKLOG.md
 [ -f "$backlog" ] || { echo "no backlog in $directory"; exit 1; }
 
+# The file of row NN: the Item cell if it names a file of the folder, else the file numbered NN.
+item_file() { # number, cell
+  local file
+  if [ -n "${2:-}" ] && [ -f "$directory/$2" ]; then echo "$directory/$2"; return 0; fi
+  for file in "$directory"/[0-9]*-*.md; do
+    [ -f "$file" ] || continue
+    [ "$((10#$(basename "$file" | grep -oE '^[0-9]+')))" -eq "$((10#$1))" ] && { echo "$file"; return 0; }
+  done
+  return 1
+}
+
 if [ -n "$argument" ]; then
   number=$(printf '%s' "$argument" | grep -oE '[0-9]+' | head -1)
-  if [ -n "$number" ]; then
-    for file in "$directory"/[0-9]*-*.md; do
-      [ -f "$file" ] || continue
-      file_number=$(basename "$file" | grep -oE '^[0-9]+')
-      [ "$((10#$file_number))" -eq "$((10#$number))" ] && { echo "$file"; exit 0; }
-    done
-  fi
+  [ -n "$number" ] && item_file "$number" "" && exit 0
   echo "no item of $initiative matches '$argument'"; exit 1
 fi
 
 rows=$(mktemp); trap 'rm -f "$rows"' EXIT
-# Rows as: section|number|file|status|dependencies  (section: open or done)
+# Rows as: section|number|cell|status|dependencies  (section: open or done; cell: the Item cell's file name)
 awk -F'|' '
+  /<!--/ { comment = 1 }
+  comment { if (/-->/) comment = 0; next }
   /^## Open/ { section = "open"; next }
   /^## Done/ { section = "done"; next }
   /^## /     { section = ""; next }
-  section != "" && $2 ~ /^ *[0-9]+ *$/ {
-    number = $2; gsub(/ /, "", number)
-    match($3, /\(([^)]*)\)/); file = substr($3, RSTART + 1, RLENGTH - 2)
-    status = $5; gsub(/ /, "", status); dependencies = $6; gsub(/ /, "", dependencies)
-    print section "|" number "|" file "|" status "|" dependencies
+  section != "" && $2 ~ /^[[:space:]]*[0-9]+[[:space:]]*$/ {
+    number = $2; gsub(/[[:space:]]/, "", number)
+    cell = $3
+    if (match(cell, /\]\([^)]*\)/)) cell = substr(cell, RSTART + 2, RLENGTH - 3)
+    gsub(/[[:space:]`]/, "", cell)
+    status = $5; gsub(/[[:space:]`]/, "", status); dependencies = $6; gsub(/[[:space:]]/, "", dependencies)
+    print section "|" number "|" cell "|" status "|" dependencies
   }' "$backlog" >"$rows"
 
 done_numbers=$(awk -F'|' '$1 == "done" { print $2 + 0 }' "$rows")
 is_done() { printf '%s\n' "$done_numbers" | grep -qx "$((10#$1))"; }
+take() { # number, cell
+  item_file "$1" "$2" || { echo "row $1 of $backlog: no item file (neither '$2' nor $1-*.md)"; exit 1; }
+  exit 0
+}
 
-doing=$(awk -F'|' '$1 == "open" && $4 == "doing" { print $3; exit }' "$rows")
-[ -n "$doing" ] && { echo "$directory/$doing"; exit 0; }
+doing=$(awk -F'|' '$1 == "open" && $4 == "doing" { print $2 "|" $3; exit }' "$rows")
+[ -n "$doing" ] && take "${doing%%|*}" "${doing#*|}"
 
 blocked=()
-while IFS='|' read -r _ number file status dependencies; do
+while IFS='|' read -r _ number cell status dependencies; do
   [ "$status" = "todo" ] || continue
   missing=()
   for dependency in ${dependencies//,/ }; do
     [[ "$dependency" =~ ^[0-9]+$ ]] && ! is_done "$dependency" && missing+=("$dependency")
   done
-  [ ${#missing[@]} -eq 0 ] && { echo "$directory/$file"; exit 0; }
+  [ ${#missing[@]} -eq 0 ] && take "$number" "$cell"
   blocked+=("$number blocked by ${missing[*]}")
 done < <(awk -F'|' '$1 == "open"' "$rows" | sort -t'|' -k2,2n)
 
