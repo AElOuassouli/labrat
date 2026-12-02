@@ -6,6 +6,8 @@ that breaks existing initiatives or profiles is a major one.
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-02
+
 ### Added
 
 - A desktop notification after each item `labrat-autorun` commits: the item, the commit's subject, the session's
@@ -19,6 +21,11 @@ that breaks existing initiatives or profiles is a major one.
 - labrat's notifications are titled "Labrat 🐀 (<repository folder>)" instead of "Claude Code", with the folder out
   of the subtitle.
 - An unattended run's state line is `committed <item path> <number of critical findings>`.
+
+### Upgrading
+
+- Nothing to change in a repository: follow the README's upgrade steps with `v0.3.0`. Optionally add a square PNG at
+  `.claude/labrat-icon.png` to tell its notifications apart.
 
 ## [0.2.1] - 2026-12-02
 

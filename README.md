@@ -46,7 +46,7 @@ labrat is its own marketplace. Pin it per repository, in `.claude/settings.json`
 {
   "extraKnownMarketplaces": {
     "labrat": {
-      "source": { "source": "git", "url": "https://github.com/AElOuassouli/labrat.git", "ref": "v0.2.1" }
+      "source": { "source": "git", "url": "https://github.com/AElOuassouli/labrat.git", "ref": "v0.3.0" }
     }
   },
   "enabledPlugins": { "labrat@labrat": true }
@@ -70,7 +70,7 @@ repository with an older, copied version of this workflow is migrated instead (`
 2. In the repository, point the marketplace at the new tag:
 
    ```sh
-   claude plugin marketplace add AElOuassouli/labrat@v0.2.1 --scope project
+   claude plugin marketplace add AElOuassouli/labrat@v0.3.0 --scope project
    ```
 
    This rewrites the `ref` in `.claude/settings.json` and Claude Code's own record of the marketplace. Editing the
