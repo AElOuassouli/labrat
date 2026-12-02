@@ -1,0 +1,65 @@
+#!/usr/bin/env bash
+# Mechanical documentation facts for one component, so the docs-updater reasons instead of crawling.
+# Usage: labrat-docs-facts <component>
+# A repository adds its own facts (public names the README never mentions, contract mentions…) with an executable
+# .claude/bin/docs-facts-extra <component>, whose output is appended.
+set -uo pipefail
+cd "$(git rev-parse --show-toplevel)"
+component=${1:?usage: labrat-docs-facts <component>}
+readme="$component/README.md"
+[ -f "$readme" ] || { echo "no $readme"; exit 1; }
+
+echo "== README: $(wc -l <"$readme" | tr -d ' ') lines"
+echo "== README sections"; grep -n '^## ' "$readme"
+
+makefile=""
+for name in Makefile makefile GNUmakefile; do [ -f "$component/$name" ] && { makefile="$component/$name"; break; }; done
+if [ -n "$makefile" ]; then
+  echo "== Make targets ($makefile)"
+  grep -oE '^[a-zA-Z][a-zA-Z0-9_-]*:' "$makefile" | tr -d ':' | sort -u | tr '\n' ' '; echo
+  echo "== Make targets the README names but no makefile defines"
+  others=$(ls Makefile makefile make/*.mk 2>/dev/null)
+  grep -oE '(^|`| )make (-C [^ ]+ )?[a-z][a-z0-9_-]*' "$readme" | awk '{print $NF}' | sort -u | while read -r target; do
+    grep -qE "^$target:" "$makefile" $others 2>/dev/null || echo "  $target"
+  done
+fi
+
+echo "== Tracked directories (depth 3, file count) and top-level files"
+git ls-files "$component" | cut -d/ -f2- | awk -F/ 'NF==1{top=top" "$1; next} {d=$1; for(i=2;i<NF && i<=3;i++) d=d"/"$i; n[d]++} END{print " " top; for(k in n) print "  " k "/ (" n[k] ")"}' | sort | head -60
+
+echo "== Backticked paths in the README that do not exist"
+tracked=$(git ls-files)
+grep -oE '`[A-Za-z0-9_.][A-Za-z0-9_./-]*/[A-Za-z0-9_./-]*`' "$readme" | tr -d '`' | sort -u | while read -r path; do
+  case "$path" in *thing*|*NNN*|*'...'*|*'<'*) continue ;; esac   # placeholders in "how to add" steps
+  trimmed=${path%/}
+  [ -e "$component/$trimmed" ] && continue
+  printf '%s\n' "$tracked" | grep -qE "(^|/)${trimmed//./\\.}(/|$)" || echo "  $path"
+done
+
+echo "== Broken relative links in the README"
+grep -oE '\]\([^)# ]+' "$readme" | sed 's/^](//' | grep -v '://' | sort -u | while read -r link; do
+  [ -e "$component/$link" ] || echo "  $link"
+done
+
+if [ -f "$component/.env.example" ]; then
+  echo "== .env.example variables missing from the README"
+  grep -oE '^[A-Z][A-Z0-9_]+' "$component/.env.example" | sort -u | while read -r variable; do
+    grep -q "$variable" "$readme" || echo "  $variable"
+  done
+fi
+
+changelog="$component/CHANGELOG.md"
+if [ -f "$changelog" ]; then
+  # Both "## [Unreleased]" (Keep a Changelog) and "# Unreleased" headings.
+  entries=$(awk '/^#+ \[?Unreleased\]?/{f=1;next} /^#+ /{if(f)exit} f && /^- /' "$changelog" | wc -l | tr -d ' ')
+  echo "== CHANGELOG Unreleased entries: $entries"
+else
+  echo "== no $changelog"
+fi
+echo "== Commits touching the component since the README last changed: $(git rev-list --count "$(git log -1 --format=%H -- "$readme")"..HEAD -- "$component")"
+echo "== Uncommitted files in the component: $(git status --porcelain --untracked-files=all -- "$component" | wc -l | tr -d ' ')"
+
+if [ -x .claude/bin/docs-facts-extra ]; then
+  echo "== Repository facts (.claude/bin/docs-facts-extra)"
+  .claude/bin/docs-facts-extra "$component"
+fi

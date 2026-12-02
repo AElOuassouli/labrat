@@ -1,0 +1,96 @@
+#!/usr/bin/env bash
+# Print the path of the backlog item /labrat:run should take, relative to the repository root.
+# Usage: labrat-next-item [initiative | maintenance] [NN | path]
+#   initiative: a folder of .private/initiatives/. Default: the `running` row of INITIATIVES.md, else the only
+#   `planning` row. An initiative at `gate` or `blocked` holds the queue: nothing else is picked until it moves on.
+#   `maintenance` reads .private/maintenance/ instead.
+#   no item: the folder's `doing` row, else the lowest-numbered `todo` row whose dependencies are all in Done.
+#   NN or a path: that item's file.
+# Exit 1 (with the reason on stdout) if no item is runnable or nothing matches.
+set -uo pipefail
+cd "$(git rev-parse --show-toplevel)"
+root=.private/initiatives
+manifest=$root/INITIATIVES.md
+
+# Initiatives with a given status, from the manifest: | [slug](...) | status | ...
+with_status() {
+  awk -F'|' -v wanted="$1" '$2 ~ /\[/ {
+    status = $3; gsub(/ /, "", status); if (status != wanted) next
+    match($2, /\[[^]]*\]/); print substr($2, RSTART + 1, RLENGTH - 2)
+  }' "$manifest"
+}
+
+initiative=""
+directory=""
+if [ $# -gt 0 ] && [ "$1" = maintenance ]; then
+  initiative=maintenance; directory=.private/maintenance; shift
+elif [ $# -gt 0 ] && [ -d "$root/$1" ]; then
+  initiative=$1; directory=$root/$1; shift
+fi
+argument="${1:-}"
+
+if [ -n "$argument" ] && [ -f "$argument" ]; then echo "$argument"; exit 0; fi
+
+if [ -z "$initiative" ]; then
+  [ -f "$manifest" ] || { echo "no $manifest"; exit 1; }
+  waiting=$(with_status gate | head -1)
+  [ -n "$waiting" ] && { echo "$waiting waits at its review gate: /labrat:gate"; exit 1; }
+  waiting=$(with_status blocked | head -1)
+  [ -n "$waiting" ] && { echo "$waiting is blocked: see its BACKLOG.md and the last item's Log"; exit 1; }
+  initiative=$(with_status running | head -1)
+  if [ -z "$initiative" ]; then
+    planning=$(with_status planning)
+    if [ "$(printf '%s' "$planning" | grep -c .)" = 1 ]; then initiative=$planning
+    elif [ -n "$planning" ]; then echo "no running initiative; planning: $(echo $planning)"; exit 1
+    else echo "no running or planning initiative"; exit 1
+    fi
+  fi
+  directory=$root/$initiative
+fi
+backlog=$directory/BACKLOG.md
+[ -f "$backlog" ] || { echo "no backlog in $directory"; exit 1; }
+
+if [ -n "$argument" ]; then
+  number=$(printf '%s' "$argument" | grep -oE '[0-9]+' | head -1)
+  if [ -n "$number" ]; then
+    for file in "$directory"/[0-9]*-*.md; do
+      [ -f "$file" ] || continue
+      file_number=$(basename "$file" | grep -oE '^[0-9]+')
+      [ "$((10#$file_number))" -eq "$((10#$number))" ] && { echo "$file"; exit 0; }
+    done
+  fi
+  echo "no item of $initiative matches '$argument'"; exit 1
+fi
+
+rows=$(mktemp); trap 'rm -f "$rows"' EXIT
+# Rows as: section|number|file|status|dependencies  (section: open or done)
+awk -F'|' '
+  /^## Open/ { section = "open"; next }
+  /^## Done/ { section = "done"; next }
+  /^## /     { section = ""; next }
+  section != "" && $2 ~ /^ *[0-9]+ *$/ {
+    number = $2; gsub(/ /, "", number)
+    match($3, /\(([^)]*)\)/); file = substr($3, RSTART + 1, RLENGTH - 2)
+    status = $5; gsub(/ /, "", status); dependencies = $6; gsub(/ /, "", dependencies)
+    print section "|" number "|" file "|" status "|" dependencies
+  }' "$backlog" >"$rows"
+
+done_numbers=$(awk -F'|' '$1 == "done" { print $2 + 0 }' "$rows")
+is_done() { printf '%s\n' "$done_numbers" | grep -qx "$((10#$1))"; }
+
+doing=$(awk -F'|' '$1 == "open" && $4 == "doing" { print $3; exit }' "$rows")
+[ -n "$doing" ] && { echo "$directory/$doing"; exit 0; }
+
+blocked=()
+while IFS='|' read -r _ number file status dependencies; do
+  [ "$status" = "todo" ] || continue
+  missing=()
+  for dependency in ${dependencies//,/ }; do
+    [[ "$dependency" =~ ^[0-9]+$ ]] && ! is_done "$dependency" && missing+=("$dependency")
+  done
+  [ ${#missing[@]} -eq 0 ] && { echo "$directory/$file"; exit 0; }
+  blocked+=("$number blocked by ${missing[*]}")
+done < <(awk -F'|' '$1 == "open"' "$rows" | sort -t'|' -k2,2n)
+
+if [ ${#blocked[@]} -eq 0 ]; then echo "backlog empty: $initiative"; else printf '%s\n' "${blocked[@]}"; fi
+exit 1

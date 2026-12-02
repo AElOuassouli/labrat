@@ -1,0 +1,39 @@
+#!/usr/bin/env bash
+# Desktop notification when a session needs the user (hooks: Stop, PreToolUse on AskUserQuestion / ExitPlanMode,
+# Notification), or when labrat-autorun stops (called with --message <text>). Never blocks: always exits 0.
+# Silent inside the headless sessions of labrat-autorun (LABRAT_AUTORUN=1): the driver notifies once, when it stops.
+# macOS only. With terminal-notifier (brew install terminal-notifier), clicking the notification opens the session in
+# VS Code (the Claude extension's vscode://anthropic.claude-code/open?session=<id> link), and a session's
+# notifications replace each other. Without it, osascript is the fallback: no click action, and macOS credits it to
+# "Script Editor". Allow notifications for terminal-notifier (or Script Editor) in System Settings > Notifications.
+# Elsewhere it does nothing.
+[ "$(uname)" = Darwin ] || exit 0
+if [ "${1:-}" = --message ]; then
+  text=${2:-labrat}; folder=$(basename "$PWD"); session=""
+else
+  [ "${LABRAT_AUTORUN:-}" = 1 ] && exit 0
+  input=$(cat)
+  field() { printf '%s' "$input" | jq -r "$1 // \"\""; }
+  case "$(field .hook_event_name)" in
+    Stop) text=$(field .last_assistant_message); [ -n "$text" ] || text="Waiting for you" ;;
+    PreToolUse)
+      case "$(field .tool_name)" in
+        ExitPlanMode) text="Plan ready for approval" ;;
+        *) text="Question for you" ;;
+      esac ;;
+    Notification) text=$(field .message) ;;
+    *) exit 0 ;;
+  esac
+  folder=$(basename "$(field .cwd)")
+  session=$(field .session_id)
+fi
+one_line() { printf '%s' "$1" | tr '\n\r\t' '   ' | cut -c1-120; }
+escape() { one_line "$1" | sed 's/[\\"]/\\&/g'; }  # for AppleScript strings
+if command -v terminal-notifier >/dev/null; then
+  options=(-title "Claude Code" -subtitle "$folder" -message "$(one_line "$text")" -sound Glass)
+  [ -n "$session" ] && options+=(-group "claude-$session" -open "vscode://anthropic.claude-code/open?session=$session")
+  terminal-notifier "${options[@]}" >/dev/null 2>&1
+  exit 0
+fi
+osascript -e "display notification \"$(escape "$text")\" with title \"Claude Code\" subtitle \"$(escape "$folder")\" sound name \"Glass\"" >/dev/null 2>&1
+exit 0

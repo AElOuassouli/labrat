@@ -1,0 +1,17 @@
+---
+name: science-review
+description: Scientific critique of a component as a whole (or of one topic in it), with a comparison against the field and a brainstorm of ideas, written as a private note.
+argument-hint: "<component> [topic]"
+disable-model-invocation: true
+---
+
+Spawn `labrat:scientific-critic` in **component** mode with: `$ARGUMENTS` (the first word is the component, the
+rest, if any, the topic). It writes `.private/notes/science-review-<date>[-<topic>].md` and changes nothing else.
+
+When it reports:
+
+1. Relay the note's path and its top three ideas, in a few lines.
+2. **Next-steps gate**: ask the user with AskUserQuestion where each proposed next step goes: **To plan** (a row in
+   the To plan table of `.private/initiatives/INITIATIVES.md`), **maintenance** (a `todo` item in
+   `.private/maintenance/`, following `${CLAUDE_PLUGIN_ROOT}/templates/private/TEMPLATE.md`, with a row in its
+   BACKLOG.md), or **ignore**. Ask at most 4 per question. Write only what the user chose.

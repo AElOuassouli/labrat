@@ -1,0 +1,8 @@
+{
+  "name": "labrat",
+  "version": "0.1.0",
+  "description": "A plan-then-run workflow for scientific software: initiatives planned in plan mode, items implemented unattended by coder, tester and reviewer agents, then technical and optional scientific review gates.",
+  "author": { "name": "Amine El Ouassouli" },
+  "license": "MIT",
+  "keywords": ["workflow", "agents", "research-software", "code-review", "scientific-review"]
+}

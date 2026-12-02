@@ -1,0 +1,28 @@
+#!/usr/bin/env bash
+# UserPromptSubmit hook: name a /labrat:run session after its item ("run line-gates/02 engine-gates-as-lines"),
+# a /labrat:maintenance session after the day, and a /labrat:gate session after the initiative waiting there.
+# Other prompts, or a run with nothing runnable, leave the title alone. Accepts the short forms (/run, /gate…) too.
+here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
+input=$(cat)
+prompt=$(printf '%s' "$input" | jq -r '.prompt // ""')
+title_json() { jq -cn --arg t "$1" '{hookSpecificOutput: {hookEventName: "UserPromptSubmit", sessionTitle: $t}}'; }
+command='/(labrat:)?'
+if [[ "$prompt" =~ ^${command}maintenance[[:space:]]*$ ]]; then
+  title_json "maintenance $(date +%F)"
+  exit 0
+fi
+if [[ "$prompt" =~ ^${command}gate([[:space:]]+([^[:space:]]+))?[[:space:]]*$ ]]; then
+  title_json "gate ${BASH_REMATCH[3]:-$(date +%F)}"
+  exit 0
+fi
+# /labrat:run [--auto] [initiative | maintenance] [NN]
+[[ "$prompt" =~ ^${command}run([[:space:]]+--auto)?([[:space:]]+([^[:space:]]+))?([[:space:]]+([^[:space:]]+))?[[:space:]]*$ ]] || exit 0
+arguments=()
+[ -n "${BASH_REMATCH[4]}" ] && arguments+=("${BASH_REMATCH[4]}")
+[ -n "${BASH_REMATCH[6]}" ] && arguments+=("${BASH_REMATCH[6]}")
+cd "${CLAUDE_PROJECT_DIR:-.}" || exit 0
+path=$("$here"/labrat-next-item ${arguments[@]+"${arguments[@]}"}) || exit 0
+initiative=$(basename "$(dirname "$path")")
+name=$(basename "$path" .md)
+title_json "run $initiative/${name%%-*} ${name#*-}"
+exit 0

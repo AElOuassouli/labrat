@@ -1,0 +1,125 @@
+#!/usr/bin/env bash
+# Run an initiative's items unattended: one fresh headless Claude Code session per item (`/labrat:run --auto`),
+# until the backlog reaches a review gate, a run blocks, the environment fails, or a cap is hit.
+# Usage: labrat-autorun [initiative | maintenance]
+#
+# Each session ends by writing one line to .private/autorun.state:
+#   committed <item> | gate <review file> | blocked <item> <reason> | env <item> <reason> | empty <reason>
+# The driver goes on only after `committed`.
+#
+# Exit: 0 gate or empty, 3 blocked, 4 environment failure, 5 stuck (a loop, a missing state, unmet dependencies,
+# the item cap), 2 usage or setup error. The last line printed is the summary; .private/autorun.state keeps the state.
+#
+# Environment:
+#   LABRAT_MAX_ITEMS          sessions per call (default 20)
+#   LABRAT_MAX_BUDGET_USD     spending cap per session, passed as --max-budget-usd (default: none)
+#   LABRAT_PERMISSION_MODE    permission mode of the sessions (default auto; dontAsk for allowlist only)
+#   LABRAT_ALLOWED_TOOLS      extra tools to allow, space-separated rules (the repo's settings.json applies too)
+#   LABRAT_CLAUDE             the claude binary (default: claude on PATH, else the newest VS Code extension's)
+#   LABRAT_PLUGIN_DIR         load labrat from this folder (--plugin-dir) instead of the installed plugin, to develop
+#                             labrat itself
+set -uo pipefail
+here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
+cd "$(git rev-parse --show-toplevel)" || exit 2
+
+target=${1:-}
+max_items=${LABRAT_MAX_ITEMS:-20}
+mode=${LABRAT_PERMISSION_MODE:-auto}
+state=.private/autorun.state
+logs=.private/logs
+mkdir -p "$logs"
+journal=$logs/autorun.log
+
+find_claude() {
+  [ -n "${LABRAT_CLAUDE:-}" ] && { echo "$LABRAT_CLAUDE"; return; }
+  command -v claude && return
+  ls -t "$HOME"/.vscode/extensions/anthropic.claude-code-*/resources/native-binary/claude 2>/dev/null | head -1
+}
+claude=$(find_claude)
+[ -n "$claude" ] && [ -x "$claude" ] || { echo "labrat-autorun: no claude binary (set LABRAT_CLAUDE)"; exit 2; }
+
+# One driver per repository.
+lock=.private/autorun.lock
+if ! mkdir "$lock" 2>/dev/null; then
+  owner=$(cat "$lock/pid" 2>/dev/null)
+  if [ -n "$owner" ] && kill -0 "$owner" 2>/dev/null; then echo "labrat-autorun: already running (pid $owner)"; exit 2; fi
+  rm -rf "$lock"; mkdir "$lock"
+fi
+echo $$ >"$lock/pid"
+
+summary="labrat-autorun: stopped"
+code=5
+untrusted=""
+finish() {
+  rm -rf "$lock"
+  summary="$summary$untrusted"
+  echo "$(date '+%F %T') $summary" >>"$journal"
+  "$here"/labrat-notify --message "$summary"
+  echo "$summary"
+}
+trap finish EXIT
+trap 'summary="labrat-autorun: interrupted"; code=130; exit 130' INT TERM
+
+allowed=(Read Grep Glob Edit Write Agent Skill TodoWrite
+  "Bash(labrat-next-item:*)" "Bash(labrat-docs-facts:*)" "Bash(labrat-sync-rules:*)"
+  "Bash(git status:*)" "Bash(git diff:*)" "Bash(git log:*)" "Bash(git show:*)" "Bash(git rev-parse:*)"
+  "Bash(git branch --show-current)" "Bash(git add:*)" "Bash(git commit:*)" "Bash(date:*)"
+  "Bash(.claude/bin/check.sh:*)")
+# shellcheck disable=SC2206
+[ -n "${LABRAT_ALLOWED_TOOLS:-}" ] && allowed+=(${LABRAT_ALLOWED_TOOLS})
+
+previous=""
+count=0
+while :; do
+  if [ "$count" -ge "$max_items" ]; then
+    summary="labrat-autorun: cap of $max_items sessions reached (LABRAT_MAX_ITEMS); run it again to go on"
+    code=5; break
+  fi
+  if ! item=$("$here"/labrat-next-item ${target:+"$target"}); then
+    case "$item" in
+      *"waits at its review gate"*) echo "gate $item" >"$state"; summary="labrat-autorun: $item"; code=0 ;;
+      *"is blocked"*) echo "blocked $item" >"$state"; summary="labrat-autorun: $item"; code=3 ;;
+      *"backlog empty"*|*"no running"*) echo "empty $item" >"$state"; summary="labrat-autorun: $item"; code=0 ;;
+      *) echo "empty $item" >"$state"; summary="labrat-autorun: nothing runnable: $(echo $item)"; code=5 ;;
+    esac
+    break
+  fi
+  if [ "$item" = "$previous" ]; then
+    summary="labrat-autorun: $item came back after its session: stopping (see its Log and $logs)"
+    code=5; break
+  fi
+  previous=$item
+  count=$((count + 1))
+
+  folder=$(basename "$(dirname "$item")")
+  number=$(basename "$item" | grep -oE '^[0-9]+')
+  [ "$(dirname "$item")" = .private/maintenance ] && folder=maintenance
+  log="$logs/$(date +%Y%m%d-%H%M%S)-$folder-$number.json"
+  rm -f "$state"
+  options=(-p "/labrat:run --auto $folder $number" --output-format json -n "labrat $folder/$number"
+    --permission-mode "$mode" --permission-prompts none --allowedTools "${allowed[@]}")
+  [ -n "${LABRAT_MAX_BUDGET_USD:-}" ] && options+=(--max-budget-usd "$LABRAT_MAX_BUDGET_USD")
+  [ -n "${LABRAT_PLUGIN_DIR:-}" ] && options+=(--plugin-dir "$LABRAT_PLUGIN_DIR")
+  echo "$(date '+%F %T') start $item" >>"$journal"
+  LABRAT_AUTORUN=1 "$claude" "${options[@]}" </dev/null >"$log" 2>"${log%.json}.err"
+  status=$?
+  if grep -qs "has not been trusted" "${log%.json}.err"; then
+    untrusted=" (warning: untrusted workspace, the allow rules of .claude/settings.json were ignored: open Claude Code here once and accept the trust dialog)"
+  fi
+  [ -s "${log%.json}.err" ] || rm -f "${log%.json}.err"
+  session=$(jq -r '.session_id // empty' "$log" 2>/dev/null)
+  cost=$(jq -r '.total_cost_usd // empty' "$log" 2>/dev/null)
+  echo "$(date '+%F %T') end   $item exit=$status session=${session:-?} cost=${cost:-?}" >>"$journal"
+
+  line=$(head -1 "$state" 2>/dev/null)
+  case "$line" in
+    committed*) continue ;;
+    gate*) summary="labrat-autorun: review written, gate waiting: ${line#gate }"; code=0 ;;
+    empty*) summary="labrat-autorun: ${line#empty }"; code=0 ;;
+    blocked*) summary="labrat-autorun: blocked: ${line#blocked }"; code=3 ;;
+    env*) summary="labrat-autorun: environment failure: ${line#env }"; code=4 ;;
+    *) summary="labrat-autorun: $item ended without a state (exit $status, log $log, session ${session:-?})"; code=5 ;;
+  esac
+  break
+done
+exit $code

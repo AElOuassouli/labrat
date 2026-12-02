@@ -1,0 +1,27 @@
+#!/usr/bin/env bash
+# SessionStart hook (or by hand): copy the labrat rule sets that the profile's `rules:` line names into
+# .claude/rules/labrat/, and remove the ones it no longer names. Copies rather than links, so the rules load without
+# the approval Claude Code asks for files outside the repository. Silent; always exits 0.
+# Usage: labrat-sync-rules [--verbose]
+here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
+source_dir="$here/../rules"
+cd "${CLAUDE_PROJECT_DIR:-$(git rev-parse --show-toplevel 2>/dev/null || pwd)}" || exit 0
+profile=.claude/workflow.md
+[ -f "$profile" ] || exit 0
+say() { [ "${1:-}" = --verbose ] && shift && echo "$@"; }
+verbose=${1:-}
+
+wanted=$(awk -F: '/^rules:/ { sub(/^rules:[[:space:]]*/, ""); print; exit }' "$profile" | tr ',' ' ')
+target=.claude/rules/labrat
+mkdir -p "$target"
+for name in $wanted; do
+  file="$source_dir/$name.md"
+  if [ ! -f "$file" ]; then say $verbose "unknown rule set: $name"; continue; fi
+  if ! cmp -s "$file" "$target/$name.md"; then cp "$file" "$target/$name.md"; say $verbose "synced $name"; fi
+done
+for file in "$target"/*.md; do
+  [ -f "$file" ] || continue
+  name=$(basename "$file" .md)
+  case " $wanted " in *" $name "*) ;; *) rm -f "$file"; say $verbose "removed $name" ;; esac
+done
+exit 0

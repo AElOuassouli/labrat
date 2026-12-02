@@ -1,0 +1,42 @@
+{
+  "$schema": "https://json.schemastore.org/claude-code-settings.json",
+  "plansDirectory": ".private/plans",
+  "extraKnownMarketplaces": {
+    "labrat": {
+      "source": { "source": "git", "url": "{labrat git URL}", "ref": "{labrat tag, e.g. v0.1.0}" }
+    }
+  },
+  "enabledPlugins": { "labrat@labrat": true },
+  "permissions": {
+    "allow": [
+      "Bash(git status:*)",
+      "Bash(git diff:*)",
+      "Bash(git log:*)",
+      "Bash(git show:*)",
+      "Bash(git add:*)",
+      "Bash(git commit:*)",
+      "Bash(git rev-parse:*)",
+      "Bash(git fetch:*)",
+      "Bash(git switch:*)",
+      "Bash(git pull --ff-only:*)",
+      "Bash(git merge:*)",
+      "Bash(git branch:*)",
+      "Bash(git merge-base:*)",
+      "Bash(git checkout --ours:*)",
+      "Bash(.claude/bin/check.sh:*)",
+      "Bash(labrat-next-item:*)",
+      "Bash(labrat-docs-facts:*)",
+      "Bash(labrat-sync-rules:*)",
+      "Bash(labrat-autorun:*)"
+    ],
+    "deny": [
+      "Bash(git push:*)",
+      "Bash(git tag:*)",
+      "Bash(git rebase:*)",
+      "Bash(git reset --hard:*)",
+      "Bash(git commit --amend:*)",
+      "Bash(git filter-branch:*)",
+      "Read(**/.env)"
+    ]
+  }
+}

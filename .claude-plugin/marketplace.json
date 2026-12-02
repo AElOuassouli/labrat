@@ -1,0 +1,11 @@
+{
+  "name": "labrat",
+  "owner": { "name": "Amine El Ouassouli" },
+  "plugins": [
+    {
+      "name": "labrat",
+      "source": "./",
+      "description": "Plan-then-run workflow for scientific software, with unattended runs and staged review gates."
+    }
+  ]
+}
