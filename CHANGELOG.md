@@ -6,6 +6,15 @@ that breaks existing initiatives or profiles is a major one.
 
 ## [Unreleased]
 
+## [0.2.1] - 2026-12-02
+
+### Fixed
+
+- The upgrade steps: moving the `ref` in `.claude/settings.json` and running `claude plugin marketplace update` keeps
+  the old tag, because Claude Code refreshes the marketplace from its own record of the source. Upgrading now
+  re-declares the marketplace at the new tag (`claude plugin marketplace add AElOuassouli/labrat@<tag> --scope
+  project`), then updates the plugin.
+
 ## [0.2.0] - 2026-12-02
 
 ### Added
@@ -54,7 +63,8 @@ that breaks existing initiatives or profiles is a major one.
 
 ### Upgrading
 
-Move the pin to `v0.2.0`, update the plugin, restart Claude Code, then run `/labrat:init check`. It adds the
+Point the marketplace at the new tag and update the plugin as the README's **Upgrade** section says (the 0.2.0
+release described this step wrongly: see 0.2.1), restart Claude Code, then run `/labrat:init check`. It adds the
 `labrat-branch` and `git reset --soft` allow rules, removes the tester from the root CLAUDE.md, gives each open
 initiative a branch, moves `INITIATIVES_DONE.md` into **Finished**, and converts review files waiting at a gate
 (`L`/`N` to `F`) and **Blocking** Log lines, each with your approval.

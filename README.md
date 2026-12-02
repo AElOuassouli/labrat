@@ -44,7 +44,7 @@ labrat is its own marketplace. Pin it per repository, in `.claude/settings.json`
 {
   "extraKnownMarketplaces": {
     "labrat": {
-      "source": { "source": "git", "url": "https://github.com/AElOuassouli/labrat.git", "ref": "v0.2.0" }
+      "source": { "source": "git", "url": "https://github.com/AElOuassouli/labrat.git", "ref": "v0.2.1" }
     }
   },
   "enabledPlugins": { "labrat@labrat": true }
@@ -65,8 +65,17 @@ repository with an older, copied version of this workflow is migrated instead (`
 ## Upgrade
 
 1. Let the current run finish or stop (no `labrat-autorun` running).
-2. Move the `ref` in `.claude/settings.json` to the new tag.
-3. `claude plugin marketplace update labrat`, then `claude plugin update labrat@labrat`.
+2. In the repository, point the marketplace at the new tag:
+
+   ```sh
+   claude plugin marketplace add AElOuassouli/labrat@v0.2.1 --scope project
+   ```
+
+   This rewrites the `ref` in `.claude/settings.json` and Claude Code's own record of the marketplace. Editing the
+   `ref` by hand is not enough: `claude plugin marketplace update` refreshes from that record, which keeps the old
+   tag, and the plugin then reports that it is already at the latest version. For a personal install, leave out
+   `--scope project`.
+3. `claude plugin update labrat@labrat --scope project` (without `--scope project` for a personal install).
 4. Restart Claude Code in the repository: plugins, hooks and rules load at session start.
 5. Run `/labrat:init check`: it reports what is stale and converts the files an older version wrote, with your
    approval. The [CHANGELOG](CHANGELOG.md) lists what each version changes.
