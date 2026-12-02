@@ -42,7 +42,7 @@ labrat is its own marketplace. Pin it per repository, in `.claude/settings.json`
 {
   "extraKnownMarketplaces": {
     "labrat": {
-      "source": { "source": "git", "url": "https://github.com/<owner>/labrat.git", "ref": "v0.1.0" }
+      "source": { "source": "git", "url": "https://github.com/AElOuassouli/labrat.git", "ref": "v0.1.1" }
     }
   },
   "enabledPlugins": { "labrat@labrat": true }
@@ -52,7 +52,7 @@ labrat is its own marketplace. Pin it per repository, in `.claude/settings.json`
 or, for yourself only:
 
 ```sh
-claude plugin marketplace add <owner>/labrat
+claude plugin marketplace add AElOuassouli/labrat
 claude plugin install labrat@labrat
 ```
 

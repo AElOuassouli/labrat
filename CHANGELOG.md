@@ -6,6 +6,13 @@ that breaks existing initiatives or profiles is a major one.
 
 ## [Unreleased]
 
+## [0.1.1] - 2026-12-02
+
+### Changed
+
+- The plugin manifest names the repository (`https://github.com/AElOuassouli/labrat`), which `/labrat:init` proposes as
+  the source to pin; the README's install examples use it.
+
 ## [0.1.0] - 2026-12-02
 
 ### Added

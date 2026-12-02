@@ -47,8 +47,9 @@ Tell the user the mode in one line.
      scientific code.
    - **Private config**: keep agent config out of git (`.gitignore` gets `.private/`, `.claude/`, `CLAUDE.md`,
      `**/CLAUDE.md`), or commit `.claude/` and the CLAUDE.md files and ignore only `.private/`.
-   - **labrat source**: the git URL and tag to pin (propose the GitHub URL from the plugin's manifest, or a local
-     `file://` path, and the plugin's version as tag `v<version>`).
+   - **labrat source**: the git URL and tag to pin (propose the `repository` URL of
+     `${CLAUDE_PLUGIN_ROOT}/.claude-plugin/plugin.json`, or a local `file://` path, and the plugin's version as tag
+     `v<version>`).
 3. **Write**, from the templates, filling every `{…}` from the survey and the answers (no placeholder survives):
    - `.claude/workflow.md` from `templates/claude/workflow.md`;
    - the root `CLAUDE.md` from `templates/claude/CLAUDE-root.md`; if one exists, merge: keep its project content,
