@@ -13,12 +13,20 @@ Work not tied to a plan goes to `.private/maintenance/`. labrat's files are in `
   question). Read only the excerpts you need to decide. Don't launch a `Plan` agent unless the user asks for one.
 - Settle unknowns while planning: investigations and measurements happen now and their results go in the plan.
   Items implement decisions; none is "find out whether…". Measurements and long waits happen while planning or
-  become manual test steps, never an item's work.
+  become acceptance checks, never an item's work.
 
 ## The plan
 
 The plan file (in the plans directory) is the design doc: write it freely, covering context, design, decisions and
-trade-offs, and end it with the list of backlog items it will produce.
+trade-offs, then the acceptance checks, and end it with the list of backlog items it will produce.
+
+- **Acceptance checks**: a section `## Acceptance checks` with the numbered checks the user runs before merging, to
+  see that the initiative does what it is for. Write them from the user's side: what they do (run a scenario, use
+  the UI or the CLI, call the API, stop a service and watch what happens) and what they should see. Cover the
+  plan's goals end to end, not each item. Include the slow, disruptive or visual checks and the suites that CI does
+  not run (the root CLAUDE.md's Tests section and `.github/workflows/` say which). Leave out anything the checks or
+  CI already run: unit tests, `check.sh`, a single test, goldens, lint. Agree on them with the user: they are what
+  "done" means for the initiative.
 
 - **Items** follow the sizing rules of `${CLAUDE_PLUGIN_ROOT}/templates/private/TEMPLATE.md` (read them once). Check
   the draft list against them and propose merges or splits to the user before the plan is approved.

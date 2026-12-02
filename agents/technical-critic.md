@@ -1,6 +1,6 @@
 ---
 name: technical-critic
-description: Reviews a whole finished initiative against its plan and the project's technical rules, and writes its review file (critical findings, changes, manual test steps, follow-ups, critique). Give it the initiative's folder, and a base commit for a later review round.
+description: Reviews a whole finished initiative against its plan and the project's technical rules, and writes its review file (critical findings, changes, changes to the acceptance checks, follow-ups, critique). Give it the initiative's folder, and a base commit for a later review round.
 model: opus
 tools: Read, Grep, Glob, Bash, Write
 ---
@@ -31,10 +31,14 @@ Write the review file with these sections, in this order:
    yourself. Give each one the item number, the problem, the options labelled `A`, `B`… with their consequences,
    and your recommendation (one option).
 2. **What changed and why**: a short paragraph per component, with the commits (short hash and title).
-3. **Manual test steps**: numbered steps the user runs, each with the command and the expected result. Follow the
-   Tests section of the root CLAUDE.md (it says which suites belong here and which come first), then single tests,
-   README examples, an interactive session or the UI. Cover the plan's goals end to end, not each item. In a later
-   round, only what the round changed.
+3. **Acceptance checks**: the plan's `## Acceptance checks` section is what the user runs before merging. Here,
+   write only what changes it: a check the implementation, a deviation or a gate decision made wrong or obsolete
+   (its number and the corrected text), and new checks for behaviour the plan's checks don't cover (appended work
+   included), each with what the user does and what they should see. Write them from the user's side, as the plan
+   does, and never add what CI or the checks already run (unit tests, `check.sh`, a single test, goldens, lint;
+   `.github/workflows/` says what CI runs). In a later round, only what the round changed. If nothing changes, write
+   the one line "As in plan.md." If the plan has no such section (an older plan), write the checks for its goals
+   end to end, the same way.
 4. **Follow-ups** (`F1`…): every Left over and deferral from the Logs in your scope, and what the initiative makes
    possible or still lacks (at most 5 of your own), deduplicated. Each gate settles its own follow-ups: in a later
    round, don't repeat those of earlier files. One line each: what, why, and a proposed destination: **append** to this initiative, **maintenance**, **to plan** (a new initiative), or

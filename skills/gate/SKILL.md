@@ -75,8 +75,9 @@ Tell the user in one line: where the elements went (or the blocked decision), an
 
 - `running`: "next: /labrat:autorun (or /labrat:run)". If you were started by `/labrat:autorun`, it restarts the
   driver itself.
-- `review`: "the initiative waits for your manual tests: the steps are in `<review file>`, then push and merge. Then
-  set its row to `merged` (or `dropped`) under **Finished** in INITIATIVES.md, or ask Claude to".
+- `review`: "the initiative waits for your acceptance checks: `plan.md`, with the changes in the review files'
+  section 3, then push and merge. Then set its row to `merged` (or `dropped`) under **Finished** in INITIATIVES.md,
+  or ask Claude to".
 - `blocked` (paused): nothing runs until `/labrat:gate` is called again.
 
 There is nothing to commit: everything is in `.private/`.
