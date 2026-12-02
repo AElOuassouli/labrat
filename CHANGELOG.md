@@ -6,6 +6,19 @@ that breaks existing initiatives or profiles is a major one.
 
 ## [Unreleased]
 
+### Changed
+
+- Plans end with **acceptance checks**: what the user runs before merging to see that the initiative does what it is
+  for, written from the user's side (a scenario, the UI, the CLI, a stopped service), without what CI or `check.sh`
+  already runs. The technical critic's section 3 now lists only the changes to them (checks the implementation or a
+  gate changed, checks for appended work), or "As in plan.md.", instead of manual test steps that reran test suites.
+
+### Upgrading
+
+- Nothing to change in a repository. Open plans without a `## Acceptance checks` section still work: the critic
+  writes the checks for their goals. A repository whose root CLAUDE.md calls end-to-end tests "manual test steps"
+  can say "acceptance checks" instead.
+
 ## [0.3.0] - 2026-12-02
 
 ### Added

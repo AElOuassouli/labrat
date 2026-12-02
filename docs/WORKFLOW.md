@@ -6,8 +6,9 @@ sessions, and with each agent's context kept small.
 
 ## The loop
 
-1. **Plan** in plan mode (the `labrat:planning` skill): a design doc, then an **initiative** in
-   `.private/initiatives/<slug>/` (plan, backlog, items) with its branch name.
+1. **Plan** in plan mode (the `labrat:planning` skill): a design doc with its **acceptance checks** (what you will
+   run before merging, from your side), then an **initiative** in `.private/initiatives/<slug>/` (plan, backlog,
+   items) with its branch name.
 2. **Run** the items: `/labrat:autorun` runs them unattended, a fresh headless session per item, on the initiative's
    branch. Each item goes through a coder and a reviewer, with two automatic review rounds, and ends in a commit.
    There is no gate per item. The run stops early only on a finding that **blocks** later items, or an environment
@@ -15,7 +16,8 @@ sessions, and with each agent's context kept small.
 3. **Close**: the last items are the integration tests, one docs update, the **technical review** and, if the plan
    says so, the **science review**. Each review opens a **gate** in your session, where you decide its findings.
    Appended work runs again (with its own docs update and technical round).
-4. **You** run the manual test steps of the review, then push, open the PR and merge yourself. Then set the
+4. **You** run the acceptance checks (the plan's, with the changes the reviews wrote), then push, open the PR and
+   merge yourself. Then set the
    initiative's row to `merged` or `dropped` under **Finished** in `INITIATIVES.md` (or ask Claude to).
 
 **Maintenance** runs separately: `/labrat:maintenance` on a branch of its own.
@@ -155,7 +157,7 @@ The agents are generic: what is specific to a repository lives in its profile, i
 | `labrat:coder` | Opus | Implements one item, code and tests, and runs the checks before reporting |
 | `labrat:reviewer` | Opus | Read-only review of the diff, and the classification of its findings |
 | `labrat:docs-updater` | Opus | Docs correct and readable, once per component per initiative or maintenance run |
-| `labrat:technical-critic` | Opus | The technical review file: `C`, `F`, manual test steps, critique |
+| `labrat:technical-critic` | Opus | The technical review file: `C`, `F`, changes to the acceptance checks, critique |
 | `labrat:scientific-critic` | Opus | The science review file (`S`, `F`), or a component note for `/labrat:science-review` |
 | `labrat:deps-updater` | Sonnet | Dependabot updates on a new branch, or on the current one for maintenance |
 

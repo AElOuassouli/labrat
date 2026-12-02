@@ -7,7 +7,8 @@ end, its review files (`review.md`, `review-N.md` for later rounds, `science-rev
 - `running`: items being run (`/labrat:run`, `/labrat:autorun`);
 - `blocked`: a run stopped on a finding that blocks later items; the item's Log says why;
 - `gate`: a review file is written and waits for the user's decisions (`/labrat:gate`);
-- `review`: nothing is left to run; the user runs the manual test steps, then pushes and merges.
+- `review`: nothing is left to run; the user runs the acceptance checks (`plan.md` and the review files), then pushes
+  and merges.
 
 At most one initiative is `running`, `blocked` or `gate`. Runs start on the initiative's **Branch** (`labrat-branch`
 creates it from a clean main branch). Once merged or dropped, its row moves to **Finished** below; its folder stays
