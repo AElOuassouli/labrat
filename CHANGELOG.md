@@ -6,6 +6,8 @@ that breaks existing initiatives or profiles is a major one.
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-02
+
 ### Changed
 
 - Plans end with **acceptance checks**: what the user runs before merging to see that the initiative does what it is
@@ -15,7 +17,7 @@ that breaks existing initiatives or profiles is a major one.
 
 ### Upgrading
 
-- Nothing to change in a repository. Open plans without a `## Acceptance checks` section still work: the critic
+- Follow the README's upgrade steps with `v0.4.0`. Open plans without a `## Acceptance checks` section still work: the critic
   writes the checks for their goals. A repository whose root CLAUDE.md calls end-to-end tests "manual test steps"
   can say "acceptance checks" instead.
 
