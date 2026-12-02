@@ -65,7 +65,8 @@ Tell the user the mode in one line.
 4. Run `labrat-sync-rules --verbose`, then `.claude/bin/check.sh <one component>` as a dry run, and fix the script
    if it fails for a reason other than the code.
 5. **Report** in at most 10 lines: the files written, the dry run's result, and what to do next: restart the session
-   (the rules load at start), read `.claude/workflow.md`, then plan a first initiative in plan mode.
+   (the rules load at start), read `.claude/workflow.md`, then plan a first initiative in plan mode. Mention that a
+   square PNG at `.claude/labrat-icon.png` shows on labrat's desktop notifications for this repository.
 
 ## 2. Check
 

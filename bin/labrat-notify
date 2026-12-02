@@ -1,17 +1,30 @@
 #!/usr/bin/env bash
 # Desktop notification when a session needs the user (hooks: Stop, PreToolUse on AskUserQuestion / ExitPlanMode,
-# Notification), or when labrat-autorun stops (called with --message <text>). Never blocks: always exits 0.
-# Silent inside the headless sessions of labrat-autorun (LABRAT_AUTORUN=1): the driver notifies once, when it stops.
+# Notification), or for labrat-autorun (after each committed item, and when it stops):
+#   labrat-notify --message <text> [--subtitle <text>] [--session <id>]
+# Never blocks: always exits 0.
+# Silent inside the headless sessions of labrat-autorun (LABRAT_AUTORUN=1): the driver notifies for them.
+# The title is "Labrat 🐀 (<repository folder>)". A repository can add a picture, `.claude/labrat-icon.png`, shown on
+# the right of its notifications (terminal-notifier only; macOS keeps the app's own icon on the left).
 # macOS only. With terminal-notifier (brew install terminal-notifier), clicking the notification opens the session in
 # VS Code (the Claude extension's vscode://anthropic.claude-code/open?session=<id> link), and a session's
-# notifications replace each other. Without it, osascript is the fallback: no click action, and macOS credits it to
-# "Script Editor". Allow notifications for terminal-notifier (or Script Editor) in System Settings > Notifications.
-# Elsewhere it does nothing. As a hook it notifies only in repositories set up with labrat (.claude/workflow.md).
-# LABRAT_NOTIFY=0 silences it everywhere.
+# notifications replace each other. Without it, osascript is the fallback: no click action, no picture, and macOS
+# credits it to "Script Editor". Allow notifications for terminal-notifier (or Script Editor) in System Settings >
+# Notifications. Elsewhere it does nothing. As a hook it notifies only in repositories set up with labrat
+# (.claude/workflow.md). LABRAT_NOTIFY=0 silences it everywhere.
 [ "$(uname)" = Darwin ] || exit 0
 [ "${LABRAT_NOTIFY:-}" = 0 ] && exit 0
+subtitle="" session=""
 if [ "${1:-}" = --message ]; then
-  text=${2:-labrat}; folder=$(basename "$PWD"); session=""
+  text=${2:-labrat}; shift 2 2>/dev/null || shift
+  while [ $# -ge 2 ]; do
+    case "$1" in
+      --subtitle) subtitle=$2 ;;
+      --session) session=$2 ;;
+    esac
+    shift 2
+  done
+  top=$(git rev-parse --show-toplevel 2>/dev/null) || top=$PWD
 else
   [ "${LABRAT_AUTORUN:-}" = 1 ] && exit 0
   input=$(cat)
@@ -28,16 +41,21 @@ else
     Notification) text=$(field .message) ;;
     *) exit 0 ;;
   esac
-  folder=$(basename "$(field .cwd)")
   session=$(field .session_id)
 fi
+title="Labrat 🐀 ($(basename "$top"))"
+icon=$top/.claude/labrat-icon.png
 one_line() { printf '%s' "$1" | tr '\n\r\t' '   ' | cut -c1-120; }
 escape() { one_line "$1" | sed 's/[\\"]/\\&/g'; }  # for AppleScript strings
 if command -v terminal-notifier >/dev/null; then
-  options=(-title "Claude Code" -subtitle "$folder" -message "$(one_line "$text")" -sound Glass)
+  options=(-title "$title" -message "$(one_line "$text")" -sound Glass)
+  [ -n "$subtitle" ] && options+=(-subtitle "$(one_line "$subtitle")")
+  [ -f "$icon" ] && options+=(-contentImage "$icon")
   [ -n "$session" ] && options+=(-group "claude-$session" -open "vscode://anthropic.claude-code/open?session=$session")
   terminal-notifier "${options[@]}" >/dev/null 2>&1
   exit 0
 fi
-osascript -e "display notification \"$(escape "$text")\" with title \"Claude Code\" subtitle \"$(escape "$folder")\" sound name \"Glass\"" >/dev/null 2>&1
+script="display notification \"$(escape "$text")\" with title \"$(escape "$title")\""
+[ -n "$subtitle" ] && script="$script subtitle \"$(escape "$subtitle")\""
+osascript -e "$script sound name \"Glass\"" >/dev/null 2>&1
 exit 0

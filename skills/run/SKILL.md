@@ -14,8 +14,8 @@ let you decide, and stop only where they say so.
 **Auto mode**: if the arguments start with `--auto`, this is a headless session started by `labrat-autorun`. Drop
 `--auto` from the arguments below. Never ask the user anything (no AskUserQuestion, no plan mode). Every way this
 session ends writes exactly one line to `.private/autorun.state` (overwrite it), as the steps below say:
-`committed <item path>`, `gate <review file>`, `blocked <item path> <reason>`, `env <item path> <reason>` or
-`empty <reason>`. Outside auto mode, write the same line anyway (it is harmless) and do what each step says for an
+`committed <item path> <number of critical findings>`, `gate <review file>`, `blocked <item path> <reason>`,
+`env <item path> <reason>` or `empty <reason>`. Outside auto mode, write the same line anyway (it is harmless) and do what each step says for an
 interactive session.
 
 The agents are labrat's: `labrat:coder`, `labrat:reviewer`, `labrat:docs-updater`, `labrat:technical-critic`,
@@ -108,8 +108,9 @@ result and duration in the Log, and route a failure as a `fix` (or `critical` if
 5. **Blocks**: if a critical finding has `blocks:`, set the initiative's status to `blocked` in `INITIATIVES.md`
    (maintenance: none), write `blocked <item path> <the finding in one line>`, tell the user in one line, and stop.
    Interactive session: say "/labrat:gate decides what happens next".
-6. Otherwise write `committed <item path>`, and tell the user in one line: the commit, the number of critical and
-   rejected findings ("see Log"), and the next runnable item or "backlog empty".
+6. Otherwise write `committed <item path> <N>`, N the number of critical findings in the Log (0 if none), and tell
+   the user in one line: the commit, the number of critical and rejected findings ("see Log"), and the next
+   runnable item or "backlog empty".
 
 ## 3. Docs update
 
@@ -126,7 +127,8 @@ touched": then list them following the profile's **Docs components** section (fr
    `docs/` it changed), if anything changed.
 
 Then fill in the Log in a few lines (the components updated, skipped, and any check still failing as critical), move
-the row to **Done**, write `committed <item path>`, and tell the user in one line, as in section 2.
+the row to **Done**, write `committed <item path> <N>` (N the failing checks noted as critical, else 0), and tell
+the user in one line, as in section 2.
 
 ## 4. Technical review
 
