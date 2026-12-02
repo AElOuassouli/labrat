@@ -6,6 +6,20 @@ that breaks existing initiatives or profiles is a major one.
 
 ## [Unreleased]
 
+### Added
+
+- A desktop notification after each item `labrat-autorun` commits: the item, the commit's subject, the session's
+  duration and cost, and its critical findings; with `terminal-notifier`, clicking it opens the item's session in
+  VS Code, so its transcript. `LABRAT_NOTIFY_ITEMS=0` keeps only the notification at the stop.
+- A per-repository picture for the notifications: `.claude/labrat-icon.png`, shown on their right
+  (`terminal-notifier` only: macOS keeps the app's icon on the left).
+
+### Changed
+
+- labrat's notifications are titled "Labrat 🐀 (<repository folder>)" instead of "Claude Code", with the folder out
+  of the subtitle.
+- An unattended run's state line is `committed <item path> <number of critical findings>`.
+
 ## [0.2.1] - 2026-12-02
 
 ### Fixed

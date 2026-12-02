@@ -4,8 +4,11 @@
 # Usage: labrat-autorun [initiative | maintenance]
 #
 # Each session ends by writing one line to .private/autorun.state:
-#   committed <item> | gate <review file> | blocked <item> <reason> | env <item> <reason> | empty <reason>
+#   committed <item> <critical findings> | gate <review file> | blocked <item> <reason> | env <item> <reason> |
+#   empty <reason>
 # The driver goes on only after `committed`. Before the first session it checks the branch (labrat-branch).
+# After each committed item it sends a desktop notification (labrat-notify): the commit's subject, the session's
+# duration and cost, its critical findings; clicking it opens the session in VS Code. It notifies again at the stop.
 #
 # Exit: 0 gate or empty, 3 blocked, 4 environment failure (a wrong branch included), 5 stuck (an item that comes
 # back, a missing state, unmet dependencies, the item cap), 2 usage or setup error. The last line printed is the
@@ -19,6 +22,7 @@
 #   LABRAT_PERMISSION_MODE    permission mode of the sessions (default auto; dontAsk for allowlist only)
 #   LABRAT_ALLOWED_TOOLS      extra tools to allow, space-separated rules (the repo's settings.json applies too)
 #   LABRAT_CLAUDE             the claude binary (default: claude on PATH, else the newest VS Code extension's)
+#   LABRAT_NOTIFY_ITEMS       0: no notification per item, only the one at the stop (LABRAT_NOTIFY=0 silences both)
 #   LABRAT_PLUGIN_DIR         load labrat from this folder (--plugin-dir) instead of the installed plugin, to develop
 #                             labrat itself
 set -uo pipefail
@@ -75,6 +79,25 @@ while IFS= read -r rule; do [ -n "$rule" ] && allowed+=("$rule"); done < <(
 # shellcheck disable=SC2206
 [ -n "${LABRAT_ALLOWED_TOOLS:-}" ] && allowed+=(${LABRAT_ALLOWED_TOOLS})
 
+# The notification of a committed item: notify_item <folder/NN> <state line> <HEAD before> <start> <cost> <session>
+notify_item() {
+  [ "${LABRAT_NOTIFY_ITEMS:-}" = 0 ] && return
+  local subject critical minutes text
+  if [ "$(git rev-parse HEAD 2>/dev/null)" != "$3" ]; then
+    subject=$(git log -1 --format=%s)
+    [ "${#subject}" -gt 80 ] && subject="${subject:0:79}…"
+  else
+    subject="nothing committed"
+  fi
+  minutes=$(( ($(date +%s) - $4 + 30) / 60 ))
+  [ "$minutes" -lt 1 ] && minutes=1
+  text="✓ $subject · $minutes min"
+  [ -n "$5" ] && text="$text · \$$(LC_ALL=C printf '%.2f' "$5")"
+  critical=$(printf '%s' "$2" | awk '{print $3}')
+  case "$critical" in ''|0|*[!0-9]*) ;; *) text="$text · $critical critical" ;; esac
+  "$here"/labrat-notify --message "$text" --subtitle "$1" ${6:+--session "$6"}
+}
+
 started=" "
 count=0
 while :; do
@@ -118,6 +141,8 @@ while :; do
   [ "$budget" != 0 ] && options+=(--max-budget-usd "$budget")
   [ -n "${LABRAT_PLUGIN_DIR:-}" ] && options+=(--plugin-dir "$LABRAT_PLUGIN_DIR")
   echo "$(date '+%F %T') start $item" >>"$journal"
+  before=$(git rev-parse HEAD 2>/dev/null)
+  began=$(date +%s)
   LABRAT_AUTORUN=1 "$claude" "${options[@]}" </dev/null >"$log" 2>"${log%.json}.err"
   status=$?
   if grep -qs "has not been trusted" "${log%.json}.err"; then
@@ -130,7 +155,7 @@ while :; do
 
   line=$(head -1 "$state" 2>/dev/null)
   case "$line" in
-    committed*) continue ;;
+    committed*) notify_item "$folder/$number" "$line" "$before" "$began" "$cost" "$session"; continue ;;
     gate*) summary="labrat-autorun: review written, gate waiting: ${line#gate }"; code=0 ;;
     empty*) summary="labrat-autorun: ${line#empty }"; code=0 ;;
     blocked*) summary="labrat-autorun: blocked: ${line#blocked }"; code=3 ;;

@@ -18,8 +18,8 @@ item bodies here, only the state line and, at a stop, the files the gate needs.
 2. Run `labrat-autorun $ARGUMENTS` with the Bash tool and `run_in_background: true`. It starts one headless
    `/labrat:run --auto` session per item, logs each one to `.private/logs/`, and exits at the first stop. You are
    called back when it exits: don't poll, don't sleep, don't read its log while it runs.
-3. Tell the user in one line: what is running, that they will be notified at the stop, and that
-   `.private/logs/autorun.log` shows the progress. Then end your turn.
+3. Tell the user in one line: what is running, that they will be notified after each item and at the stop, and
+   that `.private/logs/autorun.log` shows the progress. Then end your turn.
 
 ## 2. When it exits
 

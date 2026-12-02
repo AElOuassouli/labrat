@@ -206,7 +206,8 @@ check "sync-rules: removes the others" "no" "$([ -f .claude/rules/labrat/rust.md
 fake=$work/fake-claude
 cat >"$fake" <<'EOF'
 #!/usr/bin/env bash
-# Writes the next line of $FAKE_STATES as the session's state; `move` also moves the row to Done.
+# Writes the next line of $FAKE_STATES as the session's state; `move` also moves the row to Done; `commit` moves it
+# and commits "feat: item <NN>" with one critical finding.
 n=$(cat "$FAKE_COUNT" 2>/dev/null || echo 0); n=$((n + 1)); echo "$n" >"$FAKE_COUNT"
 echo "$*" >>"$FAKE_ARGS"
 line=$(sed -n "${n}p" "$FAKE_STATES")
@@ -215,10 +216,14 @@ case "$line" in
   move) sed -i.bak "/^| $item /s/| todo |/| done-moved |/" .private/initiatives/foo/BACKLOG.md
         printf '| %s | x | core | d | s |\n' "$item" >>.private/initiatives/foo/BACKLOG.md
         echo "committed x" >.private/autorun.state ;;
+  commit) sed -i.bak "/^| $item /s/| todo |/| done-moved |/" .private/initiatives/foo/BACKLOG.md
+          printf '| %s | x | core | d | s |\n' "$item" >>.private/initiatives/foo/BACKLOG.md
+          echo "$item" >>work.txt; git add work.txt; git commit -qm "feat: item $item"
+          echo "committed x 1" >.private/autorun.state ;;
   none) ;;
   *) echo "$line" >.private/autorun.state ;;
 esac
-echo '{"session_id":"s","total_cost_usd":0}'
+echo '{"session_id":"s","total_cost_usd":1.8}'
 EOF
 chmod +x "$fake"
 autorun() { # states...; prints exit code
@@ -269,6 +274,50 @@ FAKE_STATES=$work/states FAKE_COUNT=$work/count FAKE_ARGS=$work/args LABRAT_CLAU
   LABRAT_MODEL= "$bin"/labrat-autorun >/dev/null 2>&1
 check "autorun: budget 0 and an empty model pass neither" "no" \
   "$(grep -qE -- '--max-budget-usd|--model' "$work/args" && echo yes || echo no)"
+
+# --- notifications (macOS only), with a fake terminal-notifier that records its arguments
+
+if [ "$(uname)" = Darwin ]; then
+  mkdir -p "$work/notifier"
+  printf '#!/usr/bin/env bash\nprintf "%%s\\n" "$@" ---- >>"$FAKE_NOTES"\n' >"$work/notifier/terminal-notifier"
+  chmod +x "$work/notifier/terminal-notifier"
+  notify_run() { # extra env assignments...; runs autorun with notifications on, prints the recorded arguments
+    printf '%s\n' commit "gate r" >"$work/states"; rm -f "$work/count" "$work/args" "$work/notes"
+    env "$@" PATH="$work/notifier:$PATH" LABRAT_NOTIFY= FAKE_NOTES=$work/notes FAKE_STATES=$work/states \
+      FAKE_COUNT=$work/count FAKE_ARGS=$work/args LABRAT_CLAUDE=$fake "$bin"/labrat-autorun >/dev/null 2>&1
+    cat "$work/notes"
+  }
+  repo autorun-notify foo running
+  git switch -q -c feat-foo
+  item 01-core-a.md; item 02-core-b.md
+  backlog_row 01 01-core-a.md todo ""
+  backlog_row 02 02-core-b.md todo 01
+  done_section
+  touch .claude/labrat-icon.png
+  notes=$(notify_run)
+  first=$(printf '%s\n' "$notes" | sed '/^----$/q')
+  check "notify: two notifications, the item and the stop" "2" "$(printf '%s\n' "$notes" | grep -c '^----$')"
+  check "notify: title names the project" "yes" \
+    "$(printf '%s\n' "$first" | grep -qxF 'Labrat 🐀 (autorun-notify)' && echo yes)"
+  check "notify: subtitle is the item" "yes" "$(printf '%s\n' "$first" | grep -qxF 'foo/01' && echo yes)"
+  check "notify: subject, duration, cost, critical" "yes" \
+    "$(printf '%s\n' "$first" | grep -qxF '✓ feat: item 01 · 1 min · $1.80 · 1 critical' && echo yes)"
+  check "notify: the project's picture" "yes" \
+    "$(printf '%s\n' "$first" | grep -qx -- '.*/autorun-notify/.claude/labrat-icon.png' && echo yes)"
+  check "notify: a click opens the session" "yes" \
+    "$(printf '%s\n' "$first" | grep -qxF 'vscode://anthropic.claude-code/open?session=s' && echo yes)"
+
+  repo autorun-notify-off foo running
+  git switch -q -c feat-foo
+  item 01-core-a.md; item 02-core-b.md
+  backlog_row 01 01-core-a.md todo ""
+  backlog_row 02 02-core-b.md todo 01
+  done_section
+  notes=$(notify_run LABRAT_NOTIFY_ITEMS=0)
+  check "notify: LABRAT_NOTIFY_ITEMS=0 keeps only the stop" "1" "$(printf '%s\n' "$notes" | grep -c '^----$')"
+  check "notify: no picture without the file" "no" \
+    "$(printf '%s\n' "$notes" | grep -q -- '-contentImage' && echo yes || echo no)"
+fi
 
 echo "$passed passed, $failed failed"
 [ "$failed" -eq 0 ]

@@ -1,4 +1,4 @@
-# labrat
+# labrat 🐀
 
 A [Claude Code](https://code.claude.com) plugin for building scientific software (libraries, simulation engines,
 research tooling) with a team of agents, while you keep the decisions.
@@ -9,21 +9,23 @@ each), and stops only when something needs you: a finding that would make later 
 broken environment, or the **review gates** at the end. There a technical critic, and optionally a scientific critic
 who knows your field's literature, review the whole initiative, and you decide what happens to each finding.
 
-```text
-plan mode ──► initiative (plan + items) ──► /labrat:autorun ──► item ► item ► … ► docs ► technical review
-                                                     │ finding that blocks later items           │
-                                                     ▼                                           ▼
-                                               /labrat:gate ◄────────────── gate: C and F ◄──────┘
-                                                                               │ appended work → runs again
-                                                                               ▼
-                                                     optional science review ► gate: S and F ► your tests, merge
+```mermaid
+flowchart LR
+  plan["plan mode"] --> initiative["initiative<br/>(plan + items)"] --> autorun["/labrat:autorun"]
+  autorun --> items["item ► item ► … ► docs"] --> technical["technical review"]
+  items -- "finding that blocks<br/>later items" --> blocked["/labrat:gate"]
+  blocked -- "continue, or a fix item first" --> autorun
+  technical --> gate1["gate: C and F"]
+  gate1 -- "appended work<br/>runs again" --> autorun
+  gate1 --> science["optional<br/>science review"] --> gate2["gate: S and F"] --> merge["your tests, merge"]
 ```
 
 ## What you get
 
 - **Unattended runs**: `/labrat:autorun` runs each item in a fresh headless session (small contexts), in the
-  background of your session, and notifies you at the stop. It checks the branch first: it creates the initiative's
-  branch from a clean main branch, or asks you.
+  background of your session, and notifies you after each item (its commit, duration and cost; a click opens its
+  session) and at the stop. It checks the branch first: it creates the initiative's branch from a clean main
+  branch, or asks you.
 - **Findings classified by the agent that read the code**: the reviewer tags each finding as a fix (sent back to the
   coder), or critical (logged for the gate), and marks the critical ones that **block** later items, which stops the
   run so you can decide before later items build on them.
@@ -111,11 +113,14 @@ The whole workflow, the item format, the statuses and what each agent does: [doc
 | `LABRAT_PERMISSION_MODE` | `auto` | Permission mode of the sessions (`dontAsk` for the allowlist only) |
 | `LABRAT_ALLOWED_TOOLS` | | Extra allow rules, space-separated |
 | `LABRAT_NOTIFY` | | `0` turns the desktop notifications off |
+| `LABRAT_NOTIFY_ITEMS` | | `0` drops the notification after each item, keeping the one at the stop |
 
 ## Requirements
 
 - Claude Code 2.1.330 or later (plugins with `bin/`, headless `--permission-prompts`, `--max-budget-usd`).
-- `git`, `bash` (the macOS one is enough), `jq`. Desktop notifications on macOS (`terminal-notifier` optional).
+- `git`, `bash` (the macOS one is enough), `jq`. Desktop notifications on macOS (`terminal-notifier` optional: it
+  adds the click that opens the session, and the project's picture, `.claude/labrat-icon.png`, if the repository
+  has one).
 - `labrat-autorun` finds `claude` on the PATH, else the binary of the VS Code extension; set `LABRAT_CLAUDE`
   otherwise.
 - The repository must be a trusted workspace (open Claude Code there once and accept the trust dialog): headless
