@@ -78,9 +78,19 @@ settings template except those that move between branches. Each session writes o
 environment failure (a wrong branch included), an item that comes back, or a cap. Its settings (`LABRAT_MODEL`,
 `LABRAT_MAX_BUDGET_USD`, `LABRAT_MAX_ITEMS`…) are in the README. Logs: `.private/logs/` (one JSON per session, with
 its id for `claude --resume`, and `autorun.log`). The headless sessions don't notify; the driver does, after each
-committed item (the commit's subject, the session's duration and cost, its critical findings; with
+committed item (the commit's subject, the session's duration and cost, its critical findings, its resumes; with
 `terminal-notifier`, a click opens the item's session in VS Code) and when it stops. `LABRAT_NOTIFY_ITEMS=0` keeps
 only the one at the stop.
+
+A headless session ends with its orchestrator's turn, so the driver guards how sessions end. It sets the item's row
+to `doing` before the session starts. It runs the sessions with background tasks off
+(`CLAUDE_CODE_DISABLE_BACKGROUND_TASKS=1`): an Agent call or a SendMessage returns the agent's report, so the
+orchestrator never ends its turn to wait for one. A session that still ends without a state is resumed
+(`claude --resume`, logged as `resume` in `autorun.log`) with a prompt to finish the item, up to `LABRAT_MAX_RESUMES`
+times within the item's budget; the item's cost and notification count the resumes. A session still running
+`LABRAT_EXIT_GRACE` seconds after writing its state is stopped (the state stands), and one with no transcript write for
+`LABRAT_IDLE_TIMEOUT` seconds is stopped and resumed. The driver detaches itself (a new process session), so closing
+the editor or terminal that started it doesn't stop it mid-item; `kill $(cat .private/autorun.lock/pid)` does.
 
 **The branch**: `labrat-branch` reads the initiative's branch from its row. On it, nothing happens. On the main
 branch with a clean tree, it switches to the branch, or creates it (after pulling the main branch when it has an
@@ -106,7 +116,8 @@ What happens for a normal item:
    reason, and may escalate a fix to critical, never the reverse.
 7. **Round 2**, only if there were fixes: the same reviewer checks them. Whatever is still unfixed becomes critical.
    The fix passes and round 2 resume the same agents: they already hold the item and the code.
-8. The Log is filled in, small left-overs are folded into open items, the row moves to **Done**, and the item is
+8. The Log is filled in, small left-overs are folded into open items, the row moves to **Done** (with the time it
+   finished, and the cost of its session, which `labrat-autorun` fills in; `—` for an interactive run), and the item is
    committed (tracked changes plus the files the coder created; never pushed). Only the orchestrator commits: a hook
    refuses git state changes from the agents, and the run undoes any commit that moved HEAD during an agent's pass.
 

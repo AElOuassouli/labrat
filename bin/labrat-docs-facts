@@ -50,8 +50,14 @@ fi
 
 changelog="$component/CHANGELOG.md"
 if [ -f "$changelog" ]; then
-  # Both "## [Unreleased]" (Keep a Changelog) and "# Unreleased" headings.
-  entries=$(awk '/^#+ \[?Unreleased\]?/{f=1;next} /^#+ /{if(f)exit} f && /^- /' "$changelog" | wc -l | tr -d ' ')
+  # Both "## [Unreleased]" (Keep a Changelog) and "# Unreleased" headings. The section ends at the next heading of the
+  # same or a higher level, so its "### Added"/"## Added" subsections count.
+  entries=$(awk '
+    { match($0, /^#+ /); level = RSTART ? RLENGTH - 1 : 0 }
+    !f && level && /^#+ \[?Unreleased\]?/ { f = level; next }
+    f && level && level <= f { exit }
+    f && /^- /
+  ' "$changelog" | wc -l | tr -d ' ')
   echo "== CHANGELOG Unreleased entries: $entries"
 else
   echo "== no $changelog"

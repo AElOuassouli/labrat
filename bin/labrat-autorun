@@ -7,6 +7,20 @@
 #   committed <item> <critical findings> | gate <review file> | blocked <item> <reason> | env <item> <reason> |
 #   empty <reason>
 # The driver goes on only after `committed`. Before the first session it checks the branch (labrat-branch).
+# Before each session it sets the item's row to `doing`; after it, it writes the session's cost (resumes included) in
+# the item's Done row, if the Done table has a Cost column and the row's cost is still `—`.
+#
+# Headless sessions end with the orchestrator's turn, so the driver guards their two ways of ending wrong:
+# - the sessions run with background tasks off (CLAUDE_CODE_DISABLE_BACKGROUND_TASKS=1): an Agent call or a
+#   SendMessage returns the agent's report, so the orchestrator has no turn to end while it "waits";
+# - a session that ends without writing the state is resumed (claude --resume) with a prompt to finish the item, up to
+#   LABRAT_MAX_RESUMES times, within what is left of the item's budget;
+# - a watchdog stops a session (SIGTERM, then SIGKILL) LABRAT_EXIT_GRACE seconds after it wrote the state, if it has
+#   not exited (the state counts as written: a normal end), or after LABRAT_IDLE_TIMEOUT seconds with no write to its
+#   transcripts (then it is resumed like a session that ended without a state).
+# The driver detaches itself from the session that started it (a new session id, setsid), so closing that editor or
+# terminal does not kill it mid-item: the first process waits for it and relays its output and exit code. Ctrl-C there
+# stops it; otherwise stop it with `kill $(cat .private/autorun.lock/pid)`.
 # After each committed item it sends a desktop notification (labrat-notify): the commit's subject, the session's
 # duration and cost, its critical findings; clicking it opens the session in VS Code. It notifies again at the stop.
 #
@@ -23,6 +37,11 @@
 #   LABRAT_ALLOWED_TOOLS      extra tools to allow, space-separated rules (the repo's settings.json applies too)
 #   LABRAT_CLAUDE             the claude binary (default: claude on PATH, else the newest VS Code extension's)
 #   LABRAT_NOTIFY_ITEMS       0: no notification per item, only the one at the stop (LABRAT_NOTIFY=0 silences both)
+#   LABRAT_MAX_RESUMES        resumes of an item session that ended without a state (default 3; 0 for none)
+#   LABRAT_EXIT_GRACE         seconds a session may run on after writing the state (default 60)
+#   LABRAT_IDLE_TIMEOUT       seconds without a transcript write before a session is stopped (default 1800; 0 for
+#                             none). A tool call can't run past 10 minutes, so a live session writes more often
+#   LABRAT_DETACH             0: run attached to the launching process (no setsid)
 #   LABRAT_PLUGIN_DIR         load labrat from this folder (--plugin-dir) instead of the installed plugin, to develop
 #                             labrat itself
 set -uo pipefail
@@ -38,6 +57,31 @@ state=.private/autorun.state
 logs=.private/logs
 mkdir -p "$logs"
 journal=$logs/autorun.log
+max_resumes=${LABRAT_MAX_RESUMES:-3}
+grace=${LABRAT_EXIT_GRACE:-60}
+idle=${LABRAT_IDLE_TIMEOUT:-1800}
+
+# Detach: run the driver in a new session, so that the launcher closing (an editor's background task, a terminal)
+# doesn't take it down, and wait for it here.
+if [ -z "${LABRAT_DETACHED:-}" ] && [ "${LABRAT_DETACH:-1}" != 0 ]; then
+  out=$logs/autorun-$$.out
+  export LABRAT_DETACHED=1
+  if command -v setsid >/dev/null 2>&1; then
+    setsid "$here/labrat-autorun" "$@" </dev/null >"$out" 2>&1 &
+  elif command -v perl >/dev/null 2>&1; then
+    perl -MPOSIX -e 'POSIX::setsid(); exec @ARGV or die "exec: $!"' "$here/labrat-autorun" "$@" </dev/null >"$out" 2>&1 &
+  else
+    LABRAT_DETACH=0
+  fi
+  if [ "${LABRAT_DETACH:-1}" != 0 ]; then
+    driver=$!
+    trap 'kill -INT "$driver" 2>/dev/null' INT
+    status=0
+    while kill -0 "$driver" 2>/dev/null; do wait "$driver"; status=$?; done
+    cat "$out"; rm -f "$out"
+    exit "$status"
+  fi
+fi
 
 find_claude() {
   [ -n "${LABRAT_CLAUDE:-}" ] && { echo "$LABRAT_CLAUDE"; return; }
@@ -59,6 +103,7 @@ echo $$ >"$lock/pid"
 summary="labrat-autorun: stopped"
 code=5
 untrusted=""
+child=""
 finish() {
   rm -rf "$lock"
   summary="$summary$untrusted"
@@ -67,7 +112,8 @@ finish() {
   echo "$summary"
 }
 trap finish EXIT
-trap 'summary="labrat-autorun: interrupted"; code=130; exit 130' INT TERM
+trap '[ -n "$child" ] && kill -TERM "$child" 2>/dev/null; summary="labrat-autorun: interrupted"; code=130; exit 130' INT TERM
+trap '' HUP
 
 # The tools the sessions may use: labrat's allow rules (the settings template /labrat:init installs) except the ones
 # that move between branches (an item never does; maintenance and deps run interactively), plus the built-in tools
@@ -79,7 +125,8 @@ while IFS= read -r rule; do [ -n "$rule" ] && allowed+=("$rule"); done < <(
 # shellcheck disable=SC2206
 [ -n "${LABRAT_ALLOWED_TOOLS:-}" ] && allowed+=(${LABRAT_ALLOWED_TOOLS})
 
-# The notification of a committed item: notify_item <folder/NN> <state line> <HEAD before> <start> <cost> <session>
+# The notification of a committed item:
+# notify_item <folder/NN> <state line> <HEAD before> <start> <cost> <session> <resumes>
 notify_item() {
   [ "${LABRAT_NOTIFY_ITEMS:-}" = 0 ] && return
   local subject critical minutes text
@@ -95,7 +142,96 @@ notify_item() {
   [ -n "$5" ] && text="$text · \$$(LC_ALL=C printf '%.2f' "$5")"
   critical=$(printf '%s' "$2" | awk '{print $3}')
   case "$critical" in ''|0|*[!0-9]*) ;; *) text="$text · $critical critical" ;; esac
+  case "${7:-0}" in 0) ;; 1) text="$text · 1 resume" ;; *) text="$text · $7 resumes" ;; esac
   "$here"/labrat-notify --message "$text" --subtitle "$1" ${6:+--session "$6"}
+}
+
+new_uuid() {
+  if command -v uuidgen >/dev/null 2>&1; then uuidgen | tr '[:upper:]' '[:lower:]'
+  elif [ -r /proc/sys/kernel/random/uuid ]; then cat /proc/sys/kernel/random/uuid
+  else od -An -N16 -tx1 /dev/urandom | tr -d ' \n' | sed -E 's/(.{8})(.{4})(.{4})(.{4})(.{12})/\1-\2-\3-\4-\5/'
+  fi
+}
+# Where Claude Code keeps this repository's session transcripts: <id>.jsonl and <id>/ (its agents').
+transcripts=${CLAUDE_CONFIG_DIR:-$HOME/.claude}/projects/$(pwd -P | sed 's/[^A-Za-z0-9]/-/g')
+
+# Set row NN of a BACKLOG.md to `doing` if it is `todo` (Open section only): set_doing <backlog> <NN>
+set_doing() {
+  [ -f "$1" ] || return 0
+  awk -F'|' -v OFS='|' -v n="$2" '
+    /^## Open/ { open = 1 } /^## / && !/^## Open/ { open = 0 }
+    open && $2 ~ /^[[:space:]]*[0-9]+[[:space:]]*$/ && $2 + 0 == n + 0 && $5 ~ /^[[:space:]]*`?todo`?[[:space:]]*$/ {
+      $5 = " doing "
+    }
+    { print }' "$1" >"$1.tmp" && mv "$1.tmp" "$1" || rm -f "$1.tmp"
+}
+
+# Write the cost in row NN of the Done table: set_cost <backlog> <NN> <cost in USD>
+set_cost() {
+  [ -f "$1" ] && [ -n "$3" ] || return 0
+  awk -F'|' -v OFS='|' -v n="$2" -v cost="$(LC_ALL=C printf '$%.2f' "$3")" '
+    /^## Done/ { done = 1; column = 0; print; next } /^## / { done = 0 }
+    done && !column && /^\|/ {
+      for (i = 2; i < NF; i++) { cell = $i; gsub(/[[:space:]]/, "", cell); if (cell == "Cost") column = i }
+      print; next
+    }
+    done && column && $2 ~ /^[[:space:]]*[0-9]+[[:space:]]*$/ && $2 + 0 == n + 0 {
+      cell = $column; gsub(/[[:space:]]/, "", cell)
+      if (cell == "—" || cell == "-" || cell == "") $column = " " cost " "
+    }
+    { print }' "$1" >"$1.tmp" && mv "$1.tmp" "$1" || rm -f "$1.tmp"
+}
+
+stop_child() {
+  local i
+  kill -TERM "$child" 2>/dev/null
+  for i in 1 2 3 4 5 6 7 8 9 10; do kill -0 "$child" 2>/dev/null || return 0; sleep 1; done
+  kill -KILL "$child" 2>/dev/null
+}
+
+# Run one claude call under the watchdog: run_session <log> <session id> <claude arguments...>; sets $status.
+run_session() {
+  local out=$1 id=$2 now written="" active seen="" scanned=0 mark=$logs/.autorun-active
+  shift 2
+  LABRAT_AUTORUN=1 CLAUDE_CODE_DISABLE_BACKGROUND_TASKS=1 "$claude" "$@" </dev/null >"$out" 2>"${out%.json}.err" &
+  child=$!
+  touch "$mark"; active=$(date +%s)
+  while kill -0 "$child" 2>/dev/null; do
+    sleep 0.2
+    now=$(date +%s)
+    if [ -s "$state" ]; then
+      [ -n "$written" ] || written=$now
+      if [ $((now - written)) -ge "$grace" ]; then
+        echo "$(date '+%F %T') stop  $item: still running ${grace}s after writing its state" >>"$journal"
+        stop_child; break
+      fi
+    elif [ "$idle" != 0 ]; then
+      # Every 5 seconds, or until the transcript appears.
+      if { [ -z "$seen" ] || [ $((now - scanned)) -ge 5 ]; } && [ -e "$transcripts/$id.jsonl" ]; then
+        seen=1; scanned=$now
+        if [ -n "$(find "$transcripts/$id.jsonl" "$transcripts/$id" -newer "$mark" 2>/dev/null | head -1)" ]; then
+          touch "$mark"; active=$now
+        fi
+      fi
+      if [ -n "$seen" ] && [ $((now - active)) -ge "$idle" ]; then
+        echo "$(date '+%F %T') stop  $item: no transcript write for ${idle}s" >>"$journal"
+        stop_child; break
+      fi
+    fi
+  done
+  wait "$child"; status=$?
+  child=""
+  if grep -qs "has not been trusted" "${out%.json}.err"; then
+    untrusted=" (warning: untrusted workspace, the allow rules of .claude/settings.json were ignored: open Claude Code here once and accept the trust dialog)"
+  fi
+  [ -s "${out%.json}.err" ] || rm -f "${out%.json}.err"
+}
+
+resume_prompt() { # folder, number
+  printf '%s' "Your session ended before .private/autorun.state was written: /labrat:run --auto $1 $2 is not finished. \
+Continue it from where it stands (the item's Log, its BACKLOG row, git status and your agents' reports say how far it \
+got): finish the remaining steps of the run skill, and end only once .private/autorun.state is written. Never end \
+your turn while an agent you wait on is working."
 }
 
 started=" "
@@ -133,34 +269,56 @@ while :; do
     code=4; break
   fi
 
+  set_doing "$(dirname "$item")/BACKLOG.md" "$number"
+
   log="$logs/$(date +%Y%m%d-%H%M%S)-$folder-$number.json"
   rm -f "$state"
-  options=(-p "/labrat:run --auto $folder $number" --output-format json -n "labrat $folder/$number"
-    --permission-mode "$mode" --permission-prompts none --allowedTools "${allowed[@]}")
+  options=(--output-format json --permission-mode "$mode" --permission-prompts none --allowedTools "${allowed[@]}")
   [ -n "$model" ] && options+=(--model "$model")
-  [ "$budget" != 0 ] && options+=(--max-budget-usd "$budget")
   [ -n "${LABRAT_PLUGIN_DIR:-}" ] && options+=(--plugin-dir "$LABRAT_PLUGIN_DIR")
+  session=$(new_uuid)
   echo "$(date '+%F %T') start $item" >>"$journal"
   before=$(git rev-parse HEAD 2>/dev/null)
   began=$(date +%s)
-  LABRAT_AUTORUN=1 "$claude" "${options[@]}" </dev/null >"$log" 2>"${log%.json}.err"
-  status=$?
-  if grep -qs "has not been trusted" "${log%.json}.err"; then
-    untrusted=" (warning: untrusted workspace, the allow rules of .claude/settings.json were ignored: open Claude Code here once and accept the trust dialog)"
-  fi
-  [ -s "${log%.json}.err" ] || rm -f "${log%.json}.err"
-  session=$(jq -r '.session_id // empty' "$log" 2>/dev/null)
+  first=("${options[@]}")
+  [ "$budget" != 0 ] && first+=(--max-budget-usd "$budget")
+  run_session "$log" "$session" -p "/labrat:run --auto $folder $number" -n "labrat $folder/$number" \
+    --session-id "$session" "${first[@]}"
+  session=$(jq -r '.session_id // empty' "$log" 2>/dev/null | grep . || echo "$session")
   cost=$(jq -r '.total_cost_usd // empty' "$log" 2>/dev/null)
-  echo "$(date '+%F %T') end   $item exit=$status session=${session:-?} cost=${cost:-?}" >>"$journal"
+  echo "$(date '+%F %T') end   $item exit=$status session=$session cost=${cost:-?}" >>"$journal"
+
+  # A session that ended without a state, its work unfinished: resume it, within the item's budget.
+  resumes=0
+  while [ ! -s "$state" ] && [ "$resumes" -lt "$max_resumes" ]; do
+    [ -e "$transcripts/$session.jsonl" ] || [ -s "$log" ] || break  # it never started: nothing to resume
+    left=""
+    if [ "$budget" != 0 ]; then
+      left=$(awk -v b="$budget" -v c="${cost:-0}" 'BEGIN { l = b - c; if (l >= 0.5) printf "%.2f", l }')
+      [ -n "$left" ] || { echo "$(date '+%F %T') noresume $item: budget spent (\$${cost:-?} of \$$budget)" >>"$journal"; break; }
+    fi
+    resumes=$((resumes + 1))
+    echo "$(date '+%F %T') resume $item ($resumes/$max_resumes) session=$session" >>"$journal"
+    rlog="${log%.json}-resume$resumes.json"
+    run_session "$rlog" "$session" --resume "$session" -p "$(resume_prompt "$folder" "$number")" "${options[@]}" \
+      ${left:+--max-budget-usd "$left"}
+    session=$(jq -r '.session_id // empty' "$rlog" 2>/dev/null | grep . || echo "$session")
+    more=$(jq -r '.total_cost_usd // empty' "$rlog" 2>/dev/null)
+    [ -n "$more" ] && cost=$(awk -v a="${cost:-0}" -v b="$more" 'BEGIN { printf "%.4f", a + b }')
+    echo "$(date '+%F %T') end   $item exit=$status session=$session cost=${more:-?} (resume $resumes)" >>"$journal"
+  done
+
+  set_cost "$(dirname "$item")/BACKLOG.md" "$number" "$cost"
 
   line=$(head -1 "$state" 2>/dev/null)
   case "$line" in
-    committed*) notify_item "$folder/$number" "$line" "$before" "$began" "$cost" "$session"; continue ;;
+    committed*) notify_item "$folder/$number" "$line" "$before" "$began" "$cost" "$session" "$resumes"; continue ;;
     gate*) summary="labrat-autorun: review written, gate waiting: ${line#gate }"; code=0 ;;
     empty*) summary="labrat-autorun: ${line#empty }"; code=0 ;;
     blocked*) summary="labrat-autorun: blocked: ${line#blocked }"; code=3 ;;
     env*) summary="labrat-autorun: environment failure: ${line#env }"; code=4 ;;
-    *) summary="labrat-autorun: $item ended without a state (exit $status, log $log, session ${session:-?})"; code=5 ;;
+    *) summary="labrat-autorun: $item ended without a state (exit $status, $resumes resumes, log $log, session $session)"
+       code=5 ;;
   esac
   break
 done

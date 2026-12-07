@@ -17,5 +17,5 @@ its status, the numbers it depends on (comma-separated, or empty), a one-line su
 
 ## Done
 
-| # | Item | Component | Finished | Summary |
-|---|---|---|---|---|
+| # | Item | Component | Finished | Cost | Summary |
+|---|---|---|---|---|---|

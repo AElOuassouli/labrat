@@ -18,6 +18,13 @@ session ends writes exactly one line to `.private/autorun.state` (overwrite it),
 `env <item path> <reason>` or `empty <reason>`. Outside auto mode, write the same line anyway (it is harmless) and do what each step says for an
 interactive session.
 
+**Auto mode ends with your turn.** A headless session exits as soon as you end a turn, and nothing wakes you again:
+an agent still working is cut off with it. So in auto mode, never end your turn to "wait for" an agent's report, and
+never end it before the state line is written: writing `.private/autorun.state` is your last action. The driver
+starts the session with background tasks off, so an Agent call or a SendMessage returns the agent's report as its
+result. If the driver had to resume this session (it ended early anyway), its prompt says so: continue from where
+the item stands.
+
 The agents are labrat's: `labrat:coder`, `labrat:reviewer`, `labrat:docs-updater`, `labrat:technical-critic`,
 `labrat:scientific-critic`. labrat's files are in `${CLAUDE_PLUGIN_ROOT}`. "The checks" means
 `.claude/bin/check.sh`, run in the foreground with `timeout: 600000`; its output is short (one line per step, the
@@ -54,12 +61,13 @@ folder, and its BACKLOG.md.
 
 ## 1. Run the item
 
-1. Read the item file. Set its row to `doing` in the folder's BACKLOG.md. By its **Kind**: `docs-update` → section
-   3; `technical-review` → section 4; `science-review` → section 5.
+1. First set the item's row to `doing` in the folder's BACKLOG.md, before anything else (in auto mode the driver
+   has already done it: check). Then read the item file. By its **Kind**: `docs-update` → section 3;
+   `technical-review` → section 4; `science-review` → section 5.
    **Preflight**: follow the profile's **Preflight** section (the stack is the orchestrator's job, never an agent's).
    If it fails, it is an environment failure (step 9).
 2. Spawn `labrat:coder` with the item's path and any notes: the user's, plus "left over" items from the Log if the
-   item is being resumed. Wait for its report.
+   item is being resumed. Its report is the call's result (auto mode: never end your turn before you have it).
 3. **Checks**: run the checks for the item's components, plus the other tests its **Done when** line names
    (`check.sh --integration` for `Kind: integration`). A failing check is a **fix** finding. A check that cannot run
    (the profile's **Environment failures**, a denied permission) is an environment failure (step 9).
@@ -72,7 +80,8 @@ folder, and its BACKLOG.md.
      touch), with a one-line reason. Never reject a finding for being wrong: you haven't read the code.
    You may escalate a `fix` to `critical` when the fix would change what the item says to leave alone or another
    item's work. Never the other way.
-6. Send the fixes to the same coder with SendMessage (not a new agent), quoted as given, then run the checks again.
+6. Send the fixes to the same coder with SendMessage (not a new agent), quoted as given. When its report is back
+   (auto mode: in the same turn, as in step 2), run the checks again.
 7. **Review round 2**, only if round 1 had fixes: SendMessage the same reviewer: "Check that these findings are fixed
    correctly and that the fixes introduced nothing new; tag new findings as before", with the list. Route its answer
    the same way. Send any new fixes to the coder once more, then run the checks. There is no third review: note that
@@ -100,7 +109,9 @@ result and duration in the Log, and route a failure as a `fix` (or `critical` if
    workload (per the sizing rules of `${CLAUDE_PLUGIN_ROOT}/templates/private/TEMPLATE.md`), with the next free
    number in the folder, a `todo` row, and its number added to the **Depends on** of the closing items. Anything else
    stays in the Log: the closing review collects it.
-3. Move the item's row from **Open** to **Done**, with today's date, even with critical findings.
+3. Move the item's row from **Open** to **Done**, even with critical findings: **Finished** is the current date and
+   time (`date '+%F %H:%M'`), **Cost** is `—` (in auto mode the driver fills it in after the session; an
+   interactive run leaves it). A Done table without a **Cost** column (an older backlog) gets one, `—` in its rows.
 4. Commit with a conventional title for the item, following the profile's **Commits** section (with the
    Co-Authored-By trailer). Stage `git add -u`, then `git add` each file the coder listed as created. Leave any other
    untracked file unstaged and name it in the Log. If changes predated the run (step 0), stage only the files the
@@ -127,7 +138,7 @@ touched": then list them following the profile's **Docs components** section (fr
    `docs/` it changed), if anything changed.
 
 Then fill in the Log in a few lines (the components updated, skipped, and any check still failing as critical), move
-the row to **Done**, write `committed <item path> <N>` (N the failing checks noted as critical, else 0), and tell
+the row to **Done** (as in section 2 step 3), write `committed <item path> <N>` (N the failing checks noted as critical, else 0), and tell
 the user in one line, as in section 2.
 
 ## 4. Technical review
@@ -138,7 +149,7 @@ to the critic: it writes `review-N.md` instead of `review.md`.
 1. Spawn `labrat:technical-critic` with the initiative's folder (`.private/initiatives/<initiative>`), and the round
    line if any.
 2. Fill in the item's Log in one line: the date, the review file written, and its counts (`C`, `F`). Move the row to
-   **Done**, and set the initiative's status in `INITIATIVES.md` to `gate`.
+   **Done** (as in section 2 step 3), and set the initiative's status in `INITIATIVES.md` to `gate`.
 3. Write `gate <review file path>`. Auto mode: stop here (the user's session runs the gate). Interactive session:
    read `${CLAUDE_PLUGIN_ROOT}/skills/gate/SKILL.md` and follow it for this initiative.
 
@@ -148,7 +159,7 @@ For an item with `Kind: science-review`:
 
 1. Spawn `labrat:scientific-critic` in initiative mode with the initiative's folder.
 2. Fill in the item's Log in one line: the date, the file written (`science-review.md`), and its counts (`S`, `F`).
-   Move the row to **Done**, and set the initiative's status to `gate`.
+   Move the row to **Done** (as in section 2 step 3), and set the initiative's status to `gate`.
 3. Write `gate <science review file path>`, then as in section 4 step 3.
 
 Nothing in sections 4 and 5 is committed: everything is in `.private/`.

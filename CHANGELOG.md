@@ -6,6 +6,33 @@ that breaks existing initiatives or profiles is a major one.
 
 ## [Unreleased]
 
+### Changed
+
+- The **Done** table of a BACKLOG.md has a **Cost** column, and its **Finished** cell holds the time with the date
+  (`YYYY-MM-DD HH:MM`). `labrat-autorun` writes each item session's cost there (resumes included); an interactive run
+  leaves `—`. The run skill adds the column to an older backlog's Done table the first time it moves a row there.
+
+### Fixed
+
+- `labrat-autorun`: a headless item session could end while its coder was still working (the orchestrator ended its
+  turn to wait for the agent, which ends a `-p` session), and the driver stopped with "ended without a state". The
+  sessions now run with background tasks off (`CLAUDE_CODE_DISABLE_BACKGROUND_TASKS=1`), so Agent and SendMessage
+  calls return the agent's report, and the run skill says never to end the turn before the state is written. A
+  session that still ends without a state is resumed with `claude --resume`, up to `LABRAT_MAX_RESUMES` times (default
+  3) within the item's budget; the item's cost and notification count the resumes.
+- `labrat-autorun`: a session that wrote its state but never exited held the driver forever. A watchdog now stops it
+  `LABRAT_EXIT_GRACE` seconds (default 60) after the state is written, and stops and resumes a session whose
+  transcripts get no write for `LABRAT_IDLE_TIMEOUT` seconds (default 1800).
+- `labrat-autorun` died with the editor session that started it, mid-item, leaving its lock behind. It now detaches
+  itself into a new process session (`setsid`, or perl's where there is none); the first process waits for it and
+  relays its output and exit code (`LABRAT_DETACH=0` to keep it attached).
+- An item's BACKLOG row could stay `todo` for its whole run. The driver sets it to `doing` before each session, and
+  the run skill makes it the first action.
+
+- `labrat-docs-facts` counted 0 Unreleased changelog entries when the changelog used a `# Unreleased` heading with
+  `## Added`-style subsections: it stopped at the first heading of any level. It now stops only at a heading of the
+  same or a higher level.
+
 ## [0.4.0] - 2026-12-02
 
 ### Changed
