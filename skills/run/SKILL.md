@@ -18,6 +18,13 @@ session ends writes exactly one line to `.private/autorun.state` (overwrite it),
 `env <item path> <reason>` or `empty <reason>`. Outside auto mode, write the same line anyway (it is harmless) and do what each step says for an
 interactive session.
 
+**Auto mode ends with your turn.** A headless session exits as soon as you end a turn, and nothing wakes you again:
+an agent still working is cut off with it. So in auto mode, never end your turn to "wait for" an agent's report, and
+never end it before the state line is written: writing `.private/autorun.state` is your last action. The driver
+starts the session with background tasks off, so an Agent call or a SendMessage returns the agent's report as its
+result. If the driver had to resume this session (it ended early anyway), its prompt says so: continue from where
+the item stands.
+
 The agents are labrat's: `labrat:coder`, `labrat:reviewer`, `labrat:docs-updater`, `labrat:technical-critic`,
 `labrat:scientific-critic`. labrat's files are in `${CLAUDE_PLUGIN_ROOT}`. "The checks" means
 `.claude/bin/check.sh`, run in the foreground with `timeout: 600000`; its output is short (one line per step, the
@@ -54,12 +61,13 @@ folder, and its BACKLOG.md.
 
 ## 1. Run the item
 
-1. Read the item file. Set its row to `doing` in the folder's BACKLOG.md. By its **Kind**: `docs-update` → section
-   3; `technical-review` → section 4; `science-review` → section 5.
+1. First set the item's row to `doing` in the folder's BACKLOG.md, before anything else (in auto mode the driver
+   has already done it: check). Then read the item file. By its **Kind**: `docs-update` → section 3;
+   `technical-review` → section 4; `science-review` → section 5.
    **Preflight**: follow the profile's **Preflight** section (the stack is the orchestrator's job, never an agent's).
    If it fails, it is an environment failure (step 9).
 2. Spawn `labrat:coder` with the item's path and any notes: the user's, plus "left over" items from the Log if the
-   item is being resumed. Wait for its report.
+   item is being resumed. Its report is the call's result (auto mode: never end your turn before you have it).
 3. **Checks**: run the checks for the item's components, plus the other tests its **Done when** line names
    (`check.sh --integration` for `Kind: integration`). A failing check is a **fix** finding. A check that cannot run
    (the profile's **Environment failures**, a denied permission) is an environment failure (step 9).
@@ -72,7 +80,8 @@ folder, and its BACKLOG.md.
      touch), with a one-line reason. Never reject a finding for being wrong: you haven't read the code.
    You may escalate a `fix` to `critical` when the fix would change what the item says to leave alone or another
    item's work. Never the other way.
-6. Send the fixes to the same coder with SendMessage (not a new agent), quoted as given, then run the checks again.
+6. Send the fixes to the same coder with SendMessage (not a new agent), quoted as given. When its report is back
+   (auto mode: in the same turn, as in step 2), run the checks again.
 7. **Review round 2**, only if round 1 had fixes: SendMessage the same reviewer: "Check that these findings are fixed
    correctly and that the fixes introduced nothing new; tag new findings as before", with the list. Route its answer
    the same way. Send any new fixes to the coder once more, then run the checks. There is no third review: note that

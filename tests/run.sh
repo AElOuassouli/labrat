@@ -201,33 +201,96 @@ CLAUDE_PROJECT_DIR=$PWD "$bin"/labrat-sync-rules
 check "sync-rules: copies the named set" "yes" "$(cmp -s "$labrat/rules/numerics.md" .claude/rules/labrat/numerics.md && echo yes)"
 check "sync-rules: removes the others" "no" "$([ -f .claude/rules/labrat/rust.md ] && echo yes || echo no)"
 
+# --- labrat-docs-facts: Unreleased entries, subsections included, under either heading style
+
+changelog_entries() { # changelog text → the count docs-facts reports
+  local dir=$work/facts-$RANDOM
+  mkdir -p "$dir/core" && cd "$dir" || exit 1
+  git init -q -b main
+  printf '# core\n' >core/README.md
+  printf '%s\n' "$1" >core/CHANGELOG.md
+  git add -A && git commit -qm init
+  "$bin"/labrat-docs-facts core | sed -n 's/^== CHANGELOG Unreleased entries: //p'
+}
+check "docs-facts: '# Unreleased' with '## Added' subsections" "3" "$(changelog_entries '# Changelog
+
+# Unreleased
+
+## Added
+
+- a
+- b
+
+## Fixed
+
+- c
+
+# 1.0.0
+
+## Added
+
+- old')"
+check "docs-facts: '## [Unreleased]' with '### Added' subsections" "2" "$(changelog_entries '# Changelog
+
+## [Unreleased]
+
+### Added
+
+- a
+
+### Fixed
+
+- b
+
+## [1.0.0] - 2026-01-01
+
+- old')"
+check "docs-facts: empty Unreleased" "0" "$(changelog_entries '# Changelog
+
+## [Unreleased]
+
+## [1.0.0] - 2026-01-01
+
+- old')"
+
 # --- labrat-autorun, with a fake claude that writes a chosen state line per session
 
 fake=$work/fake-claude
+export CLAUDE_CONFIG_DIR=$work/claude-config
 cat >"$fake" <<'EOF'
 #!/usr/bin/env bash
 # Writes the next line of $FAKE_STATES as the session's state; `move` also moves the row to Done; `commit` moves it
-# and commits "feat: item <NN>" with one critical finding.
+# and commits "feat: item <NN>" with one critical finding; `none` (or no line left) writes no state; `hang` writes
+# `committed x` and does not exit; `idle` writes its transcript once, then neither a state nor anything else.
 n=$(cat "$FAKE_COUNT" 2>/dev/null || echo 0); n=$((n + 1)); echo "$n" >"$FAKE_COUNT"
 echo "$*" >>"$FAKE_ARGS"
+echo "background=${CLAUDE_CODE_DISABLE_BACKGROUND_TASKS:-}" >>"$FAKE_ARGS"
 line=$(sed -n "${n}p" "$FAKE_STATES")
 item=$(printf '%s' "$*" | grep -oE 'run --auto [^ ]+ [0-9]+' | awk '{print $4}')
+id=$(printf '%s' "$*" | grep -oE -- '--(session-id|resume) [^ ]+' | head -1 | awk '{print $2}')
+grep -E "^\| $item " .private/initiatives/foo/BACKLOG.md | head -1 | awk -F'|' '{gsub(/ /, "", $5); print $5}' \
+  >>"$work_rows"
+move() {
+  sed -E -i.bak "/^\| $item /s/\| (todo|doing) \|/| done-moved |/" .private/initiatives/foo/BACKLOG.md
+  printf '| %s | x | core | d | s |\n' "$item" >>.private/initiatives/foo/BACKLOG.md
+}
 case "$line" in
-  move) sed -i.bak "/^| $item /s/| todo |/| done-moved |/" .private/initiatives/foo/BACKLOG.md
-        printf '| %s | x | core | d | s |\n' "$item" >>.private/initiatives/foo/BACKLOG.md
-        echo "committed x" >.private/autorun.state ;;
-  commit) sed -i.bak "/^| $item /s/| todo |/| done-moved |/" .private/initiatives/foo/BACKLOG.md
-          printf '| %s | x | core | d | s |\n' "$item" >>.private/initiatives/foo/BACKLOG.md
-          echo "$item" >>work.txt; git add work.txt; git commit -qm "feat: item $item"
+  move) move; echo "committed x" >.private/autorun.state ;;
+  commit) move; echo "$item" >>work.txt; git add work.txt; git commit -qm "feat: item $item"
           echo "committed x 1" >.private/autorun.state ;;
-  none) ;;
+  hang) move; echo "committed x" >.private/autorun.state; exec sleep 60 ;;
+  idle) dir=$CLAUDE_CONFIG_DIR/projects/$(pwd -P | sed 's/[^A-Za-z0-9]/-/g'); mkdir -p "$dir"
+        echo '{}' >"$dir/$id.jsonl"; exec sleep 60 ;;
+  slow) sleep 3; echo "gate r" >.private/autorun.state ;;
+  none|"") ;;
   *) echo "$line" >.private/autorun.state ;;
 esac
-echo '{"session_id":"s","total_cost_usd":1.8}'
+echo "{\"session_id\":\"$id\",\"total_cost_usd\":1.8}"
 EOF
+sed -i.bak "s|\$work_rows|$work/rows|" "$fake"
 chmod +x "$fake"
 autorun() { # states...; prints exit code
-  printf '%s\n' "$@" >"$work/states"; rm -f "$work/count" "$work/args"
+  printf '%s\n' "$@" >"$work/states"; rm -f "$work/count" "$work/args" "$work/rows"
   FAKE_STATES=$work/states FAKE_COUNT=$work/count FAKE_ARGS=$work/args LABRAT_CLAUDE=$fake \
     "$bin"/labrat-autorun >/dev/null 2>&1
   echo $?
@@ -259,7 +322,58 @@ check "autorun: blocked exits 3" "3" "$(autorun "blocked x reason")"
 repo autorun-nostate foo running
 git switch -q -c feat-foo
 item 01-core-a.md; backlog_row 01 01-core-a.md todo ""
-check "autorun: no state exits 5" "5" "$(autorun none)"
+check "autorun: no state exits 5 after the resumes" "5" "$(autorun none)"
+check "autorun: three resumes" "4" "$(cat "$work/count")"
+check "autorun: no state, three resumes in the journal" "3" "$(grep -c ' resume ' .private/logs/autorun.log)"
+
+repo autorun-resume foo running
+git switch -q -c feat-foo
+item 01-core-a.md; item 02-core-b.md
+backlog_row 01 01-core-a.md todo ""
+backlog_row 02 02-core-b.md todo 01
+done_section
+check "autorun: a session without a state is resumed, then goes on" "0" "$(autorun none move "gate r")"
+check "autorun: the resume continues the same session" "yes" \
+  "$(id=$(sed -n 1p "$work/args" | grep -oE -- '--session-id [^ ]+' | awk '{print $2}')
+     [ -n "$id" ] && sed -n 3p "$work/args" | grep -q -- "--resume $id .*-p Your session ended" && echo yes)"
+check "autorun: the resume gets the budget left" "yes" \
+  "$(sed -n 3p "$work/args" | grep -q -- '--max-budget-usd 8.20' && echo yes)"
+check "autorun: sessions run with background tasks off" "3" "$(grep -c '^background=1$' "$work/args")"
+check "autorun: the row is doing when its session starts" "doing" "$(head -1 "$work/rows")"
+
+repo autorun-hang foo running
+git switch -q -c feat-foo
+item 01-core-a.md; item 02-core-b.md
+backlog_row 01 01-core-a.md todo ""
+backlog_row 02 02-core-b.md todo 01
+done_section
+began=$(date +%s)
+check "autorun: a session that hangs after its state is stopped, and the run goes on" "0" \
+  "$(LABRAT_EXIT_GRACE=1 autorun hang "gate r")"
+check "autorun: the hang costs the grace, not the session" "yes" "$([ $(($(date +%s) - began)) -lt 30 ] && echo yes)"
+
+repo autorun-idle foo running
+git switch -q -c feat-foo
+item 01-core-a.md; item 02-core-b.md
+backlog_row 01 01-core-a.md todo ""
+backlog_row 02 02-core-b.md todo 01
+done_section
+began=$(date +%s)
+check "autorun: an idle session is stopped and resumed" "0" "$(LABRAT_IDLE_TIMEOUT=2 autorun idle move "gate r")"
+check "autorun: idle stop in the journal" "1" "$(grep -c 'no transcript write' .private/logs/autorun.log)"
+check "autorun: the idle stop is quick" "yes" "$([ $(($(date +%s) - began)) -lt 30 ] && echo yes)"
+
+repo autorun-detach foo running
+git switch -q -c feat-foo
+item 01-core-a.md; backlog_row 01 01-core-a.md todo ""
+printf '%s\n' slow >"$work/states"; rm -f "$work/count" "$work/args"
+FAKE_STATES=$work/states FAKE_COUNT=$work/count FAKE_ARGS=$work/args LABRAT_CLAUDE=$fake \
+  "$bin"/labrat-autorun >/dev/null 2>&1 &
+launcher=$!
+for _ in 1 2 3 4 5 6 7 8 9 10; do [ -d .private/autorun.lock ] && break; sleep 0.2; done
+kill -TERM "$launcher" 2>/dev/null; wait "$launcher" 2>/dev/null
+for _ in $(seq 1 50); do [ -d .private/autorun.lock ] || break; sleep 0.2; done
+check "autorun: the driver outlives its launcher" "gate r" "$(cat .private/autorun.state 2>/dev/null)"
 
 repo autorun-branch foo running
 git switch -q -c other
@@ -305,7 +419,7 @@ if [ "$(uname)" = Darwin ]; then
   check "notify: the project's picture" "yes" \
     "$(printf '%s\n' "$first" | grep -qx -- '.*/autorun-notify/.claude/labrat-icon.png' && echo yes)"
   check "notify: a click opens the session" "yes" \
-    "$(printf '%s\n' "$first" | grep -qxF 'vscode://anthropic.claude-code/open?session=s' && echo yes)"
+    "$(printf '%s\n' "$first" | grep -qxE 'vscode://anthropic.claude-code/open\?session=[0-9a-f-]{36}' && echo yes)"
 
   repo autorun-notify-off foo running
   git switch -q -c feat-foo

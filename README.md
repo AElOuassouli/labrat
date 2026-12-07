@@ -114,6 +114,10 @@ The whole workflow, the item format, the statuses and what each agent does: [doc
 | `LABRAT_ALLOWED_TOOLS` | | Extra allow rules, space-separated |
 | `LABRAT_NOTIFY` | | `0` turns the desktop notifications off |
 | `LABRAT_NOTIFY_ITEMS` | | `0` drops the notification after each item, keeping the one at the stop |
+| `LABRAT_MAX_RESUMES` | `3` | Resumes of an item session that ended without writing its state, within the item's budget; `0` for none |
+| `LABRAT_EXIT_GRACE` | `60` | Seconds a session may run on after writing its state before the driver stops it |
+| `LABRAT_IDLE_TIMEOUT` | `1800` | Seconds without a write to a session's transcripts before the driver stops it (then resumes it); `0` for none |
+| `LABRAT_DETACH` | | `0` keeps the driver attached to the process that started it (by default it survives that process closing) |
 
 ## Requirements
 

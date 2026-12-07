@@ -21,6 +21,9 @@ item bodies here, only the state line and, at a stop, the files the gate needs.
 3. Tell the user in one line: what is running, that they will be notified after each item and at the stop, and
    that `.private/logs/autorun.log` shows the progress. Then end your turn.
 
+The driver runs detached from this session: if this session closes, the run goes on (the notifications still come),
+and `/labrat:autorun` later reports `already running (pid N)` until it stops. To stop it, `kill N`.
+
 ## 2. When it exits
 
 Read the last line of its output and `.private/autorun.state`. Then, by the state's first word:
@@ -30,8 +33,8 @@ Read the last line of its output and `.private/autorun.state`. Then, by the stat
 - `env`: an environment failure (or a wrong branch). Relay the cause in two lines and what the user should fix (for
   example start Docker, build the images), then stop. After the fix, `/labrat:autorun` resumes the `doing` item.
 - `empty`: relay the reason in one line, then stop.
-- anything else (a cap, a loop, a session that ended without a state): relay the summary line, name the log file,
-  and stop.
+- anything else (a cap, a loop, a session that ended without a state even after the driver resumed it): relay the
+  summary line, name the log file, and stop.
 
 After a gate or a blocked decision, if the initiative is back to `running`, go to step 2 of section 1 again.
 Otherwise stop with the gate's final line.
