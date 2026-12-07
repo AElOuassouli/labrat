@@ -6,6 +6,8 @@ that breaks existing initiatives or profiles is a major one.
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-07
+
 ### Changed
 
 - The **Done** table of a BACKLOG.md has a **Cost** column, and its **Finished** cell holds the time with the date
@@ -28,10 +30,14 @@ that breaks existing initiatives or profiles is a major one.
   relays its output and exit code (`LABRAT_DETACH=0` to keep it attached).
 - An item's BACKLOG row could stay `todo` for its whole run. The driver sets it to `doing` before each session, and
   the run skill makes it the first action.
-
 - `labrat-docs-facts` counted 0 Unreleased changelog entries when the changelog used a `# Unreleased` heading with
   `## Added`-style subsections: it stopped at the first heading of any level. It now stops only at a heading of the
   same or a higher level.
+
+### Upgrading
+
+- Follow the README's upgrade steps with `v0.5.0`, and let any running `labrat-autorun` finish first. Existing
+  backlogs need no change: the first item that moves to **Done** adds the **Cost** column to their Done table.
 
 ## [0.4.0] - 2026-12-02
 
