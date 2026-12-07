@@ -116,7 +116,8 @@ What happens for a normal item:
    reason, and may escalate a fix to critical, never the reverse.
 7. **Round 2**, only if there were fixes: the same reviewer checks them. Whatever is still unfixed becomes critical.
    The fix passes and round 2 resume the same agents: they already hold the item and the code.
-8. The Log is filled in, small left-overs are folded into open items, the row moves to **Done**, and the item is
+8. The Log is filled in, small left-overs are folded into open items, the row moves to **Done** (with the time it
+   finished, and the cost of its session, which `labrat-autorun` fills in; `—` for an interactive run), and the item is
    committed (tracked changes plus the files the coder created; never pushed). Only the orchestrator commits: a hook
    refuses git state changes from the agents, and the run undoes any commit that moved HEAD during an agent's pass.
 

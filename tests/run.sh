@@ -45,8 +45,8 @@ backlog_row() { # number, item cell, status, dependencies
   local file=.private/initiatives/foo/BACKLOG.md
   printf '| %s | %s | core | %s | %s | s |\n' "$1" "$2" "$3" "$4" >>"$file"
 }
-done_section() { printf '\n## Done\n\n| # | Item | Component | Finished | Summary |\n|---|---|---|---|---|\n' >>.private/initiatives/foo/BACKLOG.md; }
-done_row() { printf '| %s | %s | core | 2026-12-01 | s |\n' "$1" "$2" >>.private/initiatives/foo/BACKLOG.md; }
+done_section() { printf '\n## Done\n\n| # | Item | Component | Finished | Cost | Summary |\n|---|---|---|---|---|---|\n' >>.private/initiatives/foo/BACKLOG.md; }
+done_row() { printf '| %s | %s | core | 2026-12-01 10:00 | — | s |\n' "$1" "$2" >>.private/initiatives/foo/BACKLOG.md; }
 item() { touch ".private/initiatives/foo/$1"; }
 
 # --- labrat-next-item
@@ -272,7 +272,7 @@ grep -E "^\| $item " .private/initiatives/foo/BACKLOG.md | head -1 | awk -F'|' '
   >>"$work_rows"
 move() {
   sed -E -i.bak "/^\| $item /s/\| (todo|doing) \|/| done-moved |/" .private/initiatives/foo/BACKLOG.md
-  printf '| %s | x | core | d | s |\n' "$item" >>.private/initiatives/foo/BACKLOG.md
+  printf '| %s | x | core | 2026-12-07 10:00 | — | s |\n' "$item" >>.private/initiatives/foo/BACKLOG.md
 }
 case "$line" in
   move) move; echo "committed x" >.private/autorun.state ;;
@@ -303,6 +303,8 @@ backlog_row 01 01-core-a.md todo ""
 backlog_row 02 02-core-b.md todo 01
 done_section
 check "autorun: committed then gate exits 0" "0" "$(autorun move "gate review.md")"
+check "autorun: the Done row gets the session's cost" "| 01 | x | core | 2026-12-07 10:00 | \$1.80 | s |" \
+  "$(grep '^| 01 | x ' .private/initiatives/foo/BACKLOG.md)"
 check "autorun: two sessions" "2" "$(cat "$work/count")"
 check "autorun: passes the default model and budget" "yes" \
   "$(grep -q -- '--model sonnet' "$work/args" && grep -q -- '--max-budget-usd 10' "$work/args" && echo yes)"
@@ -340,6 +342,8 @@ check "autorun: the resume gets the budget left" "yes" \
   "$(sed -n 3p "$work/args" | grep -q -- '--max-budget-usd 8.20' && echo yes)"
 check "autorun: sessions run with background tasks off" "3" "$(grep -c '^background=1$' "$work/args")"
 check "autorun: the row is doing when its session starts" "doing" "$(head -1 "$work/rows")"
+check "autorun: the Done row gets the item's cost, resumes included" "| 01 | x | core | 2026-12-07 10:00 | \$3.60 | s |" \
+  "$(grep '^| 01 | x ' .private/initiatives/foo/BACKLOG.md)"
 
 repo autorun-hang foo running
 git switch -q -c feat-foo

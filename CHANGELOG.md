@@ -6,6 +6,12 @@ that breaks existing initiatives or profiles is a major one.
 
 ## [Unreleased]
 
+### Changed
+
+- The **Done** table of a BACKLOG.md has a **Cost** column, and its **Finished** cell holds the time with the date
+  (`YYYY-MM-DD HH:MM`). `labrat-autorun` writes each item session's cost there (resumes included); an interactive run
+  leaves `—`. The run skill adds the column to an older backlog's Done table the first time it moves a row there.
+
 ### Fixed
 
 - `labrat-autorun`: a headless item session could end while its coder was still working (the orchestrator ended its

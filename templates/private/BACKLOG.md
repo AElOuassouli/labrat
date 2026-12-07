@@ -8,6 +8,8 @@ Science review: {yes | no}
 <!-- Row format (labrat-next-item reads it): the number, the item's file name (plain or as a link), its component,
 its status, the numbers it depends on (comma-separated, or empty), a one-line summary. For example:
 | 02 | 02-core-solver.md | core | todo | 01 | Adaptive step size for the ODE solver |
+A Done row: the number, the file name, the component, when it finished (`YYYY-MM-DD HH:MM`), the cost of its unattended
+session (labrat-autorun fills it in; `—` for an interactive run), the summary.
 -->
 
 ## Open
@@ -17,5 +19,5 @@ its status, the numbers it depends on (comma-separated, or empty), a one-line su
 
 ## Done
 
-| # | Item | Component | Finished | Summary |
-|---|---|---|---|---|
+| # | Item | Component | Finished | Cost | Summary |
+|---|---|---|---|---|---|

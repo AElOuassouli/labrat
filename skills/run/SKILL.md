@@ -109,7 +109,9 @@ result and duration in the Log, and route a failure as a `fix` (or `critical` if
    workload (per the sizing rules of `${CLAUDE_PLUGIN_ROOT}/templates/private/TEMPLATE.md`), with the next free
    number in the folder, a `todo` row, and its number added to the **Depends on** of the closing items. Anything else
    stays in the Log: the closing review collects it.
-3. Move the item's row from **Open** to **Done**, with today's date, even with critical findings.
+3. Move the item's row from **Open** to **Done**, even with critical findings: **Finished** is the current date and
+   time (`date '+%F %H:%M'`), **Cost** is `—` (in auto mode the driver fills it in after the session; an
+   interactive run leaves it). A Done table without a **Cost** column (an older backlog) gets one, `—` in its rows.
 4. Commit with a conventional title for the item, following the profile's **Commits** section (with the
    Co-Authored-By trailer). Stage `git add -u`, then `git add` each file the coder listed as created. Leave any other
    untracked file unstaged and name it in the Log. If changes predated the run (step 0), stage only the files the
@@ -136,7 +138,7 @@ touched": then list them following the profile's **Docs components** section (fr
    `docs/` it changed), if anything changed.
 
 Then fill in the Log in a few lines (the components updated, skipped, and any check still failing as critical), move
-the row to **Done**, write `committed <item path> <N>` (N the failing checks noted as critical, else 0), and tell
+the row to **Done** (as in section 2 step 3), write `committed <item path> <N>` (N the failing checks noted as critical, else 0), and tell
 the user in one line, as in section 2.
 
 ## 4. Technical review
@@ -147,7 +149,7 @@ to the critic: it writes `review-N.md` instead of `review.md`.
 1. Spawn `labrat:technical-critic` with the initiative's folder (`.private/initiatives/<initiative>`), and the round
    line if any.
 2. Fill in the item's Log in one line: the date, the review file written, and its counts (`C`, `F`). Move the row to
-   **Done**, and set the initiative's status in `INITIATIVES.md` to `gate`.
+   **Done** (as in section 2 step 3), and set the initiative's status in `INITIATIVES.md` to `gate`.
 3. Write `gate <review file path>`. Auto mode: stop here (the user's session runs the gate). Interactive session:
    read `${CLAUDE_PLUGIN_ROOT}/skills/gate/SKILL.md` and follow it for this initiative.
 
@@ -157,7 +159,7 @@ For an item with `Kind: science-review`:
 
 1. Spawn `labrat:scientific-critic` in initiative mode with the initiative's folder.
 2. Fill in the item's Log in one line: the date, the file written (`science-review.md`), and its counts (`S`, `F`).
-   Move the row to **Done**, and set the initiative's status to `gate`.
+   Move the row to **Done** (as in section 2 step 3), and set the initiative's status to `gate`.
 3. Write `gate <science review file path>`, then as in section 4 step 3.
 
 Nothing in sections 4 and 5 is committed: everything is in `.private/`.
