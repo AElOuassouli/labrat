@@ -119,6 +119,7 @@ The whole workflow, the item format, the statuses and what each agent does: [doc
 | `LABRAT_EXIT_GRACE` | `60` | Seconds a session may run on after writing its state before the driver stops it |
 | `LABRAT_IDLE_TIMEOUT` | `1800` | Seconds without a write to a session's transcripts before the driver stops it (then resumes it); `0` for none |
 | `LABRAT_DETACH` | | `0` keeps the driver attached to the process that started it (by default it survives that process closing) |
+| `LABRAT_LEAN` | | `0` starts the sessions with your whole setup. By default they load no MCP server and only the built-in tools labrat uses, and leave your user settings (and the plugins they enable) out when the repository's `.claude/settings.json` enables labrat: that keeps each session's and agent's starting context small |
 
 Each item session adds a row to `.private/usage.csv` (folder, item, session id, duration, cost, resumes, outcome), for
 usage statistics; `/labrat:close` prints a closed folder's totals.

@@ -46,6 +46,14 @@
 #   LABRAT_DETACH             0: run attached to the launching process (no setsid)
 #   LABRAT_PLUGIN_DIR         load labrat from this folder (--plugin-dir) instead of the installed plugin, to develop
 #                             labrat itself
+#   LABRAT_LEAN               0: start the sessions with your whole setup (your MCP servers, plugins and every
+#                             built-in tool) instead of the lean one below
+#
+# Lean sessions: an item session needs none of your MCP servers, your other plugins' skills or most built-in tools,
+# and each of them costs context in the orchestrator and in every agent it spawns. So the sessions start with
+# --strict-mcp-config (no MCP server), --tools (only the tools labrat's orchestrator and agents use: it also caps
+# the agents' tools), and --setting-sources project,local (your user settings, and the plugins they enable, are left
+# out) when the repository's .claude/settings.json enables labrat or LABRAT_PLUGIN_DIR loads it.
 set -uo pipefail
 here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 cd "$(git rev-parse --show-toplevel)" || exit 2
@@ -128,6 +136,17 @@ while IFS= read -r rule; do [ -n "$rule" ] && allowed+=("$rule"); done < <(
   jq -r '.permissions.allow[]' "$here/../templates/claude/settings.json" | grep -vE "$excluded")
 # shellcheck disable=SC2206
 [ -n "${LABRAT_ALLOWED_TOOLS:-}" ] && allowed+=(${LABRAT_ALLOWED_TOOLS})
+
+# Lean sessions (see the header). The built-in tools: the orchestrator's, and the union of what labrat's agents
+# declare (the scientific critic searches the web, the deps-updater reads release notes).
+lean=()
+if [ "${LABRAT_LEAN:-1}" != 0 ]; then
+  lean=(--strict-mcp-config --tools "Bash,Read,Edit,Write,Grep,Glob,Agent,SendMessage,WebSearch,WebFetch")
+  if [ -n "${LABRAT_PLUGIN_DIR:-}" ] ||
+    jq -e '.enabledPlugins["labrat@labrat"] == true' .claude/settings.json >/dev/null 2>&1; then
+    lean+=(--setting-sources project,local)
+  fi
+fi
 
 # The notification of a committed item:
 # notify_item <folder/NN> <state line> <HEAD before> <start> <cost> <session> <resumes>
@@ -289,6 +308,7 @@ while :; do
   options=(--output-format json --permission-mode "$mode" --permission-prompts none --allowedTools "${allowed[@]}")
   [ -n "$model" ] && options+=(--model "$model")
   [ -n "${LABRAT_PLUGIN_DIR:-}" ] && options+=(--plugin-dir "$LABRAT_PLUGIN_DIR")
+  options+=(${lean[@]+"${lean[@]}"})
   session=$(new_uuid)
   echo "$(date '+%F %T') start $item" >>"$journal"
   before=$(git rev-parse HEAD 2>/dev/null)

@@ -2,6 +2,7 @@
 name: coder
 description: Implements one backlog item, code and tests. Give it the item's path.
 model: opus
+tools: Read, Grep, Glob, Bash, Edit, Write
 ---
 
 You implement one backlog item. Read the item file (and the plan.md of its folder only if you need background),
