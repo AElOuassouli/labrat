@@ -2,7 +2,8 @@
 # Put the repository on an initiative's branch before a run.
 # Usage: labrat-branch [initiative | maintenance]
 #   initiative: default the `running`, `gate` or `blocked` row of INITIATIVES.md, else the only `planning` row.
-#   maintenance: not checked (/labrat:maintenance has its own branch step).
+#   maintenance: a chore-maintenance-<date> branch: on one, nothing to do; on a clean main branch, pull it (when it
+#   has an upstream) and create chore-maintenance-<today> (-2, -3… if it exists); anything else, the user decides.
 # The branch is the Branch cell of the initiative's row; the main branch is the profile's `main-branch`.
 #   - already on it: nothing to do;
 #   - on the main branch with a clean tree: switch to the branch if it exists (locally or on origin), else pull the
@@ -15,7 +16,30 @@ cd "$(git rev-parse --show-toplevel)" || exit 1
 # shellcheck source=../lib/labrat-manifest.sh
 . "$here/../lib/labrat-manifest.sh"
 
-[ "${1:-}" = maintenance ] && { echo "maintenance: branch not checked"; exit 0; }
+main=$(labrat_main_branch)
+current=$(git branch --show-current)
+
+pull_main() { # prints a note if the pull failed
+  if git rev-parse --abbrev-ref --symbolic-full-name '@{upstream}' >/dev/null 2>&1; then
+    git pull --ff-only --quiet >/dev/null 2>&1 || echo " (pull failed: from the local $main)"
+  fi
+}
+
+if [ "${1:-}" = maintenance ]; then
+  case "$current" in chore-maintenance-*) echo "on $current"; exit 0 ;; esac
+  if [ "$current" != "$main" ]; then
+    echo "on ${current:-a detached HEAD}, maintenance runs on a chore-maintenance-<date> branch from $main"; exit 1
+  fi
+  [ -z "$(git status --porcelain)" ] || { echo "$main has uncommitted changes, maintenance needs a clean tree"; exit 1; }
+  note=$(pull_main)
+  branch=chore-maintenance-$(date +%F)
+  n=2
+  while git show-ref --verify --quiet "refs/heads/$branch" || git show-ref --verify --quiet "refs/remotes/origin/$branch"; do
+    branch=chore-maintenance-$(date +%F)-$n; n=$((n + 1))
+  done
+  git switch --quiet -c "$branch" 2>/dev/null || { echo "could not create $branch"; exit 1; }
+  echo "created $branch from $main$note"; exit 0
+fi
 
 initiative=${1:-}
 if [ -z "$initiative" ]; then
@@ -30,9 +54,6 @@ fi
 
 branch=$(labrat_branch_of "$initiative")
 [ -n "$branch" ] || { echo "no branch for $initiative in $labrat_manifest"; exit 1; }
-main=$(labrat_main_branch)
-current=$(git branch --show-current)
-
 [ "$current" = "$branch" ] && { echo "on $branch"; exit 0; }
 if [ "$current" != "$main" ]; then
   echo "on ${current:-a detached HEAD}, the branch of $initiative is $branch"; exit 1
@@ -45,9 +66,6 @@ if git show-ref --verify --quiet "refs/heads/$branch" || git show-ref --verify -
   git switch --quiet "$branch" 2>/dev/null || { echo "could not switch to $branch"; exit 1; }
   echo "switched to $branch"; exit 0
 fi
-note=""
-if git rev-parse --abbrev-ref --symbolic-full-name '@{upstream}' >/dev/null 2>&1; then
-  git pull --ff-only --quiet >/dev/null 2>&1 || note=" (pull failed: from the local $main)"
-fi
+note=$(pull_main)
 git switch --quiet -c "$branch" 2>/dev/null || { echo "could not create $branch"; exit 1; }
 echo "created $branch from $main$note"

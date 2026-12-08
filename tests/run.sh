@@ -161,7 +161,129 @@ repo branch-gate foo gate
 git switch -q -c feat-foo
 check "branch: an initiative at gate" "on feat-foo" "$("$bin"/labrat-branch)"
 
-check "branch: maintenance is not checked" "maintenance: branch not checked" "$("$bin"/labrat-branch maintenance)"
+repo branch-maint foo running
+today=$(date +%F)
+check "branch: maintenance creates its branch from a clean main" "created chore-maintenance-$today from main" \
+  "$("$bin"/labrat-branch maintenance)"
+check "branch: maintenance on its branch" "on chore-maintenance-$today" "$("$bin"/labrat-branch maintenance)"
+git switch -q main
+check "branch: maintenance numbers a second branch of the day" "created chore-maintenance-$today-2 from main" \
+  "$("$bin"/labrat-branch maintenance)"
+git switch -q -c other
+out=$("$bin"/labrat-branch maintenance); status=$?
+check "branch: maintenance from another branch asks" \
+  "1|on other, maintenance runs on a chore-maintenance-<date> branch from main" "$status|$out"
+
+repo maintenance-archived foo running
+mkdir -p .private/maintenance/done
+printf '## Open\n\n| # | Item | Component | Status | Depends on | Summary |\n|---|---|---|---|---|---|\n| 04 | 04-core-n.md | core | todo | 03 | s |\n' \
+  >.private/maintenance/BACKLOG.md
+touch .private/maintenance/04-core-n.md .private/maintenance/done/03-core-m.md
+check "next-item: a dependency archived in done/ is done" ".private/maintenance/04-core-n.md" \
+  "$("$bin"/labrat-next-item maintenance)"
+
+# --- labrat-close
+
+export LABRAT_GH=false
+close_fixture() { # name: initiative foo with branch feat-foo holding one commit, logs and usage rows
+  repo "$1" foo review
+  printf '# Backlog: foo\n\nScience review: no\n\n## Open\n' >.private/initiatives/foo/BACKLOG.md
+  git switch -q -c feat-foo && echo x >x.txt && git add x.txt && git commit -qm "feat: x" && git switch -q main
+  mkdir -p .private/logs
+  touch .private/logs/20261201-100000-foo-01.json .private/logs/20261201-100000-foo-01-resume1.json \
+    .private/logs/20261201-100000-foo-01.err .private/logs/20261201-110000-foo-bar-01.json
+  printf '%s\n' "2026-12-01 10:00:00 start .private/initiatives/foo/01-core-a.md" \
+    "2026-12-01 11:00:00 start .private/initiatives/foo-bar/01-core-a.md" >.private/logs/autorun.log
+  printf '%s\n' "finished,folder,item,session,duration_s,cost_usd,resumes,outcome" \
+    "2026-12-01 10:30:00,foo,01-core-a.md,s1,1800,1.5000,0,committed" \
+    "2026-12-01 11:30:00,foo-bar,01-core-a.md,s2,600,2.0000,0,committed" \
+    "2026-12-01 12:00:00,foo,02-core-b.md,s3,1200,1.0000,1,gate" >.private/usage.csv
+}
+
+close_fixture close-merged
+git merge -q --no-ff -m "merge feat-foo" feat-foo
+git switch -q feat-foo
+out=$("$bin"/labrat-close foo); status=$?
+check "close: merged exits 0" "0" "$status"
+check "close: back on main" "main" "$(git branch --show-current)"
+check "close: the local branch is deleted" "no" "$(git show-ref --verify --quiet refs/heads/feat-foo && echo yes || echo no)"
+check "close: the folder moved to done/" "no|yes" \
+  "$([ -d .private/initiatives/foo ] && echo yes || echo no)|$([ -f .private/initiatives/done/foo/BACKLOG.md ] && echo yes)"
+check "close: the Closed line" "Closed: merged $(date +%F)" "$(grep '^Closed:' .private/initiatives/done/foo/BACKLOG.md)"
+check "close: the manifest row is gone" "no" "$(grep -q '| foo |' .private/initiatives/INITIATIVES.md && echo yes || echo no)"
+check "close: the manifest keeps its other tables" "yes" "$(grep -q '^## To plan' .private/initiatives/INITIATIVES.md && echo yes)"
+check "close: the folder's logs are deleted, the others kept" "20261201-110000-foo-bar-01.json" \
+  "$(cd .private/logs && ls *.json *.err 2>/dev/null)"
+check "close: the journal keeps the other folders' lines" "1|foo-bar" \
+  "$(grep -c . .private/logs/autorun.log)|$(grep -oE 'foo-bar' .private/logs/autorun.log)"
+check "close: the totals" "closed foo (merged): 2 sessions, 50 min, \$2.50" "$(printf '%s\n' "$out" | tail -1)"
+
+close_fixture close-unmerged
+out=$("$bin"/labrat-close foo); status=$?
+check "close: not merged asks" "1|merge of feat-foo not found on main" "$status|$(printf '%s\n' "$out" | tail -1)"
+check "close: not merged changes nothing" "yes|yes|3" \
+  "$([ -d .private/initiatives/foo ] && echo yes)|$(git show-ref --verify --quiet refs/heads/feat-foo && echo yes)|$(ls .private/logs | grep -c json)"
+
+close_fixture close-squash
+git merge -q --squash feat-foo >/dev/null && git commit -qm "feat: x (squash)"
+out=$("$bin"/labrat-close foo --confirmed); status=$?
+check "close: confirmed squash merge closes" "0|yes" "$status|$([ -d .private/initiatives/done/foo ] && echo yes)"
+check "close: a squash-merged branch is kept, never -D" "yes" "$(git show-ref --verify --quiet refs/heads/feat-foo && echo yes)"
+check "close: the kept branch is named" "yes" "$(printf '%s\n' "$out" | grep -q '^kept the local branch feat-foo' && echo yes)"
+
+close_fixture close-dropped
+out=$("$bin"/labrat-close foo --dropped); status=$?
+check "close: dropped" "0|Closed: dropped $(date +%F)" "$status|$(grep '^Closed:' .private/initiatives/done/foo/BACKLOG.md)"
+
+close_fixture close-dirty
+touch stray.txt
+out=$("$bin"/labrat-close foo); status=$?
+check "close: a dirty tree asks" "1|uncommitted changes: commit or stash them first" "$status|$out"
+
+repo close-maint foo running
+cat >.private/maintenance/BACKLOG.md <<'EOF2'
+# Backlog: maintenance
+
+## Open
+
+| # | Item | Component | Status | Depends on | Summary |
+|---|---|---|---|---|---|
+| 05 | 05-core-e.md | core | todo | | s |
+
+## Done
+
+| # | Item | Component | Finished | Cost | Summary |
+|---|---|---|---|---|---|
+| 03 | 03-core-c.md | core | 2026-12-01 10:00 | $1.00 | s |
+| 04 | [04-core-d.md](04-core-d.md) | core | 2026-12-01 11:00 | — | s |
+EOF2
+touch .private/maintenance/03-core-c.md .private/maintenance/04-core-d.md .private/maintenance/05-core-e.md
+git switch -q -c chore-maintenance-2026-12-01 && echo y >y.txt && git add y.txt && git commit -qm "chore: y"
+git switch -q main && git merge -q --no-ff -m "merge maintenance" chore-maintenance-2026-12-01
+out=$("$bin"/labrat-close maintenance); status=$?
+check "close: maintenance exits 0" "0" "$status"
+check "close: maintenance done items move to done/" "03-core-c.md 04-core-d.md" "$(ls .private/maintenance/done | xargs)"
+check "close: maintenance open items stay" "05-core-e.md" "$(cd .private/maintenance && ls [0-9]*.md)"
+check "close: maintenance Done rows are removed, Open rows kept" "1" "$(grep -c '^| [0-9]' .private/maintenance/BACKLOG.md)"
+check "close: maintenance branch deleted" "no" \
+  "$(git show-ref --verify --quiet refs/heads/chore-maintenance-2026-12-01 && echo yes || echo no)"
+
+# --- labrat-version-check
+
+installed=$(jq -r .version "$labrat/.claude-plugin/plugin.json")
+tagged() { # tags...: a bare repository with those tags; prints its path
+  local dir=$work/tags-$RANDOM
+  git init -q -b main "$dir" && git -C "$dir" commit -q --allow-empty -m init
+  for tag in "$@"; do git -C "$dir" tag "$tag"; done
+  echo "$dir"
+}
+out=$(LABRAT_REPOSITORY=$(tagged v0.1.0 "v$installed" v1.0.0-rc1) "$bin"/labrat-version-check); status=$?
+check "version-check: up to date" "0|labrat up to date (v$installed)" "$status|$out"
+out=$(LABRAT_REPOSITORY=$(tagged v0.1.0 "v$installed" v99.0.0 v9.10.0) "$bin"/labrat-version-check); status=$?
+check "version-check: a newer version" "1|labrat v$installed installed, v99.0.0 available" "$status|$out"
+out=$(LABRAT_REPOSITORY=$work/nowhere "$bin"/labrat-version-check); status=$?
+check "version-check: unreachable never blocks" "0|labrat v$installed installed: could not reach $work/nowhere, not checked" \
+  "$status|$out"
 
 # --- labrat-guard-git
 
@@ -309,6 +431,12 @@ check "autorun: two sessions" "2" "$(cat "$work/count")"
 check "autorun: passes the default model and budget" "yes" \
   "$(grep -q -- '--model sonnet' "$work/args" && grep -q -- '--max-budget-usd 10' "$work/args" && echo yes)"
 check "autorun: no branch-moving rule in the allowlist" "no" "$(grep -q 'git switch' "$work/args" && echo yes || echo no)"
+check "autorun: no merge rule outside maintenance" "no" "$(grep -q 'git merge:' "$work/args" && echo yes || echo no)"
+check "autorun: usage.csv has a header and a row per item" "3" "$(grep -c . .private/usage.csv)"
+check "autorun: the usage row" "foo,01-core-a.md,1.8000,0,committed" \
+  "$(sed -n 2p .private/usage.csv | awk -F, '{print $2 "," $3 "," $6 "," $7 "," $8}')"
+check "autorun: the usage row's session and duration" "yes" \
+  "$(sed -n 2p .private/usage.csv | awk -F, '$4 ~ /^[0-9a-f-]{36}$/ && $5 ~ /^[0-9]+$/ { print "yes" }')"
 
 repo autorun-loop foo running
 git switch -q -c feat-foo

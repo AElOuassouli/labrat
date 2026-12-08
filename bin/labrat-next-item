@@ -4,7 +4,8 @@
 #   initiative: a folder of .private/initiatives/. Default: the `running` row of INITIATIVES.md, else the only
 #   `planning` row. An initiative at `gate` or `blocked` holds the queue: nothing else is picked until it moves on.
 #   `maintenance` reads .private/maintenance/ instead.
-#   no item: the folder's `doing` row, else the lowest-numbered `todo` row whose dependencies are all in Done.
+#   no item: the folder's `doing` row, else the lowest-numbered `todo` row whose dependencies are all done (in the
+#   Done table, or an item file archived in the folder's done/).
 #   NN or a path: that item's file.
 # Table cells may be links (`[01-core-x.md](01-core-x.md)`) or plain text; an Item cell that names no file in the
 # folder falls back to the file numbered like the row (`NN-*.md`).
@@ -80,7 +81,11 @@ awk -F'|' '
     print section "|" number "|" cell "|" status "|" dependencies
   }' "$backlog" >"$rows"
 
-done_numbers=$(awk -F'|' '$1 == "done" { print $2 + 0 }' "$rows")
+# Done: the rows of the Done table, and the items archived in done/ (labrat-close moves them there).
+done_numbers=$(awk -F'|' '$1 == "done" { print $2 + 0 }' "$rows"
+  for file in "$directory"/done/[0-9]*-*.md; do
+    [ -f "$file" ] && echo "$((10#$(basename "$file" | grep -oE '^[0-9]+')))"
+  done)
 is_done() { printf '%s\n' "$done_numbers" | grep -qx "$((10#$1))"; }
 take() { # number, cell
   item_file "$1" "$2" || { echo "row $1 of $backlog: no item file (neither '$2' nor $1-*.md)"; exit 1; }

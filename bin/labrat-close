@@ -1,0 +1,192 @@
+#!/usr/bin/env bash
+# Close an initiative (or the maintenance branch) once the user has merged its branch.
+# Usage: labrat-close <initiative | maintenance> [--confirmed] [--dropped]
+#   1. The branch: the initiative's row of INITIATIVES.md; for maintenance, the current chore-maintenance-* branch,
+#      else the most recent local one.
+#   2. A clean tree, then fetch (with --prune), switch to the main branch (the profile's main-branch) and pull it.
+#   3. The merge: the branch is an ancestor of the main branch (a merge commit or a fast-forward), or `gh` finds its
+#      pull request merged (a squash or rebase merge). If neither confirms it, exit 1: the user decides, then
+#      --confirmed (merged all the same) or --dropped (not merged; no check).
+#   4. `git branch -d` the local branch, never -D: if git refuses (a squash merge, a dropped branch), the branch stays
+#      and the last line names it.
+#   5. An initiative: its row leaves INITIATIVES.md, its BACKLOG.md gets a `Closed: merged|dropped <date>` line, and
+#      its folder moves to .private/initiatives/done/. Maintenance: the Done rows leave its BACKLOG.md, and their item
+#      files move to .private/maintenance/done/.
+#   6. The folder's autorun logs (.private/logs/<date>-<time>-<folder>-<NN>*.json|.err) are deleted, and its lines
+#      leave autorun.log. Usage statistics stay in .private/usage.csv; the session transcripts are left alone.
+# Prints one line per step, the folder's totals from usage.csv last.
+# Exit 0 closed, 1 the user must decide (the line says why; nothing in .private/ changed), 2 usage error.
+# LABRAT_GH: the gh binary (default gh on PATH; `false` to skip the pull request check).
+set -uo pipefail
+here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
+cd "$(git rev-parse --show-toplevel)" || exit 2
+# shellcheck source=../lib/labrat-manifest.sh
+. "$here/../lib/labrat-manifest.sh"
+
+target="" confirmed="" dropped=""
+for argument in "$@"; do
+  case "$argument" in
+    --confirmed) confirmed=1 ;;
+    --dropped) dropped=1 ;;
+    -*) echo "labrat-close: unknown option $argument"; exit 2 ;;
+    *) target=$argument ;;
+  esac
+done
+[ -n "$target" ] || { echo "usage: labrat-close <initiative | maintenance> [--confirmed] [--dropped]"; exit 2; }
+
+main=$(labrat_main_branch)
+current=$(git branch --show-current)
+if [ "$target" = maintenance ]; then
+  folder=.private/maintenance
+  case "$current" in
+    chore-maintenance-*) branch=$current ;;
+    *) branch=$(git for-each-ref --sort=-committerdate --format='%(refname:short)' 'refs/heads/chore-maintenance-*' |
+         head -1) ;;
+  esac
+  [ -n "$branch" ] || { echo "no chore-maintenance-* branch to close"; exit 1; }
+  [ -f "$folder/BACKLOG.md" ] || { echo "no $folder/BACKLOG.md"; exit 1; }
+else
+  folder=.private/initiatives/$target
+  [ -d "$folder" ] || { echo "no initiative $target in .private/initiatives/"; exit 1; }
+  [ -e ".private/initiatives/done/$target" ] && { echo ".private/initiatives/done/$target already exists"; exit 1; }
+  branch=$(labrat_branch_of "$target")
+  [ -n "$branch" ] || { echo "no branch for $target in $labrat_manifest"; exit 1; }
+fi
+
+[ -z "$(git status --porcelain)" ] || { echo "uncommitted changes: commit or stash them first"; exit 1; }
+
+# The main branch, up to date.
+if git remote get-url origin >/dev/null 2>&1; then
+  git fetch --quiet --prune origin 2>/dev/null || echo "fetch failed: checking against the local $main"
+fi
+if [ "$current" != "$main" ]; then
+  git switch --quiet "$main" 2>/dev/null || { echo "could not switch to $main"; exit 1; }
+fi
+if git rev-parse --abbrev-ref --symbolic-full-name '@{upstream}' >/dev/null 2>&1; then
+  git pull --quiet --ff-only 2>/dev/null || { echo "could not pull $main (not a fast-forward?): on $main, nothing closed"; exit 1; }
+fi
+echo "on $main, $(git log -1 --format='%h %s')"
+
+# The merge.
+local_branch=""
+git show-ref --verify --quiet "refs/heads/$branch" && local_branch=1
+if [ -n "$dropped" ]; then
+  outcome=dropped
+  echo "$branch dropped: merge not checked"
+else
+  outcome=merged
+  how=""
+  if [ -n "$local_branch" ] && git merge-base --is-ancestor "$branch" "$main"; then
+    how="its commits are on $main"
+  else
+    gh=${LABRAT_GH:-gh}
+    if command -v "$gh" >/dev/null 2>&1; then
+      number=$("$gh" pr list --head "$branch" --state merged --json number --jq '.[0].number // empty' 2>/dev/null)
+      [ -n "$number" ] && how="pull request #$number is merged"
+    fi
+  fi
+  if [ -z "$how" ]; then
+    [ -n "$confirmed" ] || { echo "merge of $branch not found on $main"; exit 1; }
+    how="confirmed by the user"
+  fi
+  echo "$branch merged: $how"
+fi
+
+# The local branch.
+kept=""
+if [ -z "$local_branch" ]; then
+  echo "no local branch $branch"
+elif git branch --quiet -d "$branch" >/dev/null 2>&1; then
+  echo "deleted the local branch $branch"
+else
+  kept=$branch
+fi
+
+# The folder.
+if [ "$target" = maintenance ]; then
+  backlog=$folder/BACKLOG.md
+  mkdir -p "$folder/done"
+  moved=0
+  # The Done rows, as number|cell.
+  while IFS='|' read -r number cell; do
+    file=""
+    if [ -n "$cell" ] && [ -f "$folder/$cell" ]; then file=$folder/$cell
+    else
+      for candidate in "$folder"/[0-9]*-*.md; do
+        [ -f "$candidate" ] || continue
+        [ "$((10#$(basename "$candidate" | grep -oE '^[0-9]+')))" -eq "$((10#$number))" ] && { file=$candidate; break; }
+      done
+    fi
+    [ -n "$file" ] && mv "$file" "$folder/done/" && moved=$((moved + 1))
+  done < <(awk -F'|' '
+    /<!--/ { comment = 1 }
+    comment { if (/-->/) comment = 0; next }
+    /^## Done/ { done = 1; next } /^## / { done = 0 }
+    done && $2 ~ /^[[:space:]]*[0-9]+[[:space:]]*$/ {
+      number = $2; gsub(/[[:space:]]/, "", number)
+      cell = $3
+      if (match(cell, /\]\([^)]*\)/)) cell = substr(cell, RSTART + 2, RLENGTH - 3)
+      gsub(/[[:space:]`]/, "", cell)
+      print number "|" cell
+    }' "$backlog")
+  awk '
+    /<!--/ { comment = 1 }
+    comment { if (/-->/) comment = 0; print; next }
+    /^## Done/ { done = 1; print; next } /^## / { done = 0 }
+    done && /^\|/ { split($0, cells, "|"); if (cells[2] ~ /^[[:space:]]*[0-9]+[[:space:]]*$/) next }
+    { print }' "$backlog" >"$backlog.tmp" && mv "$backlog.tmp" "$backlog" || rm -f "$backlog.tmp"
+  echo "archived $moved done maintenance items in $folder/done/"
+  name=maintenance
+else
+  # The row leaves the open table (the first table, before the first `## `).
+  awk -F'|' -v wanted="$target" '
+    /<!--/ { comment = 1 }
+    comment { if (/-->/) comment = 0; print; next }
+    /^## / { after = 1 }
+    !after && /^[[:space:]]*\|/ && NF >= 5 {
+      slug = $2
+      if (match(slug, /\[[^]]*\]/)) slug = substr(slug, RSTART + 1, RLENGTH - 2)
+      gsub(/[[:space:]`*]/, "", slug)
+      if (slug == wanted) next
+    }
+    { print }' "$labrat_manifest" >"$labrat_manifest.tmp" && mv "$labrat_manifest.tmp" "$labrat_manifest" ||
+    rm -f "$labrat_manifest.tmp"
+  closed="Closed: $outcome $(date +%F)"
+  backlog=$folder/BACKLOG.md
+  if [ -f "$backlog" ]; then
+    awk -v line="$closed" '
+      !written && /^Science review:/ { print; print ""; print line; written = 1; next }
+      { print }
+      END { if (!written) { print ""; print line } }' "$backlog" >"$backlog.tmp" && mv "$backlog.tmp" "$backlog" ||
+      rm -f "$backlog.tmp"
+  fi
+  mkdir -p .private/initiatives/done
+  mv "$folder" ".private/initiatives/done/$target"
+  echo "moved $target to .private/initiatives/done/ ($closed)"
+  name=$target
+fi
+
+# The logs.
+logs=.private/logs
+removed=0
+for log in "$logs"/*; do
+  [ -f "$log" ] || continue
+  if [[ "$(basename "$log")" =~ ^[0-9]{8}-[0-9]{6}-${name}-[0-9]+(-resume[0-9]+)?\.(json|err)$ ]]; then
+    rm -f "$log"; removed=$((removed + 1))
+  fi
+done
+if [ -f "$logs/autorun.log" ]; then
+  if [ "$name" = maintenance ]; then path=.private/maintenance/; else path=.private/initiatives/$name/; fi
+  grep -vF "$path" "$logs/autorun.log" >"$logs/autorun.log.tmp"
+  mv "$logs/autorun.log.tmp" "$logs/autorun.log"
+fi
+echo "deleted $removed session logs of $name"
+
+# The totals.
+usage=.private/usage.csv
+totals=""
+[ -f "$usage" ] && totals=$(awk -F, -v name="$name" 'NR > 1 && $2 == name { n++; s += $5; c += $6 }
+  END { if (n) printf "%d sessions, %d min, $%.2f", n, (s + 30) / 60, c }' "$usage")
+[ -n "$kept" ] && echo "kept the local branch $kept: git does not see it as merged (a squash or rebase merge, or a dropped branch); delete it yourself once you are sure"
+echo "closed $name ($outcome): ${totals:-no autorun sessions in $usage}"
+exit 0

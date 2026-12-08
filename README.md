@@ -94,7 +94,8 @@ To try an untagged version: `claude --plugin-dir /path/to/labrat`, and `LABRAT_P
 | `/labrat:autorun [initiative]` | Run the items unattended, then the gate in this session |
 | `/labrat:run [initiative] [NN]` | Run one item in this session |
 | `/labrat:gate [initiative]` | Decide on a review, or on a blocked run |
-| `/labrat:maintenance` | Solve the maintenance backlog and the Dependabot updates on a branch of its own |
+| `/labrat:close [initiative \| maintenance]` | After the merge: check it, delete the local branch, archive in `done/`, delete the logs |
+| `/labrat:maintenance` | Check labrat's version, then run the maintenance backlog, the Dependabot updates and the docs update unattended on a branch of its own |
 | `/labrat:docs-update <component>` | Bring a component's docs up to date, uncommitted |
 | `/labrat:science-review <component> [topic]` | A scientific critique of a component, with ideas |
 | `/labrat:deps [filter]` | Apply the Dependabot updates on a new branch |
@@ -118,6 +119,9 @@ The whole workflow, the item format, the statuses and what each agent does: [doc
 | `LABRAT_EXIT_GRACE` | `60` | Seconds a session may run on after writing its state before the driver stops it |
 | `LABRAT_IDLE_TIMEOUT` | `1800` | Seconds without a write to a session's transcripts before the driver stops it (then resumes it); `0` for none |
 | `LABRAT_DETACH` | | `0` keeps the driver attached to the process that started it (by default it survives that process closing) |
+
+Each item session adds a row to `.private/usage.csv` (folder, item, session id, duration, cost, resumes, outcome), for
+usage statistics; `/labrat:close` prints a closed folder's totals.
 
 ## Requirements
 

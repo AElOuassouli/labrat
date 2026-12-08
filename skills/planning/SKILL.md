@@ -57,7 +57,8 @@ Every plan ends with closing items, in this order, each depending on all the ite
 
 Do not implement it. Then:
 
-1. Create `.private/initiatives/<slug>/` (slug named after the content), and move the plan there as `plan.md`.
+1. Create `.private/initiatives/<slug>/` (slug named after the content; never `done`, which holds the closed
+   initiatives, nor the slug of one there), and move the plan there as `plan.md`.
 2. Write the items following `${CLAUDE_PLUGIN_ROOT}/templates/private/TEMPLATE.md` as `NN-<component>-<slug>.md`,
    numbered from 01.
 3. Write its `BACKLOG.md` from `${CLAUDE_PLUGIN_ROOT}/templates/private/BACKLOG.md`: the `Science review:` line, one

@@ -84,8 +84,9 @@ After a labrat upgrade, or to verify a setup. Change nothing without asking.
 - **Formats** (what an older labrat wrote, converted to the current one):
   - `INITIATIVES.md` rows: each open row has a branch (propose `<type>-<slug>` for those without), and
     `labrat-next-item` finds the running initiative's next item (a row it cannot read is a format problem: show it).
-  - `INITIATIVES_DONE.md` (before 0.2.0): its rows move to a `## Finished` section at the end of `INITIATIVES.md`
-    (the template's), and the file goes to the attic.
+  - `INITIATIVES_DONE.md` (before 0.2.0) and the `## Finished` section of `INITIATIVES.md` (before 0.6.0): the
+    folders of their `merged` and `dropped` rows move to `.private/initiatives/done/`, each BACKLOG.md getting a
+    `Closed: <status>` line; then the section (or the file, to the attic) goes. Their branches are left alone.
   - Closing items of open initiatives: a kind labrat no longer knows (`initiative-review` → `technical-review`);
     several `docs-update` items still work as they are (each names its component).
   - Review files waiting at a gate (initiative at `gate`) with the older **Left-overs** (`L…`) and **Next steps**

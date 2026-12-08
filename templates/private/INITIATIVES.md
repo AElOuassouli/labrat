@@ -11,8 +11,9 @@ end, its review files (`review.md`, `review-N.md` for later rounds, `science-rev
   and merges.
 
 At most one initiative is `running`, `blocked` or `gate`. Runs start on the initiative's **Branch** (`labrat-branch`
-creates it from a clean main branch). Once merged or dropped, its row moves to **Finished** below; its folder stays
-here. Maintenance is not an initiative: it lives in [../maintenance/](../maintenance/BACKLOG.md).
+creates it from a clean main branch). Once its branch is merged (or dropped), `/labrat:close` removes its row and
+moves its folder to `done/`, with a `Closed:` line in its BACKLOG.md. Maintenance is not an initiative: it lives in
+[../maintenance/](../maintenance/BACKLOG.md).
 
 <!-- Row format (labrat-next-item and labrat-branch read it): the initiative's folder name (plain or as a link),
 its status, its branch, its goal in one line. For example:
@@ -29,10 +30,3 @@ it is planned.
 
 | Initiative | Description |
 | --- | --- |
-
-## Finished
-
-Merged or dropped initiatives, most recent first: status `merged` or `dropped`.
-
-| Initiative | Status | Branch | Goal |
-| --- | --- | --- | --- |

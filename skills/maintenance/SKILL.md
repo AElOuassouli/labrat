@@ -1,60 +1,66 @@
 ---
 name: maintenance
-description: General maintenance on its own branch. It solves the maintenance backlog, applies the Dependabot updates, then (after the user's review) updates the docs of the components the branch touched.
+description: General maintenance on its own branch, run unattended by labrat-autorun. Checks that labrat is up to date, queues the Dependabot updates and a docs update after the maintenance backlog, and runs them all; the user reviews the finished branch.
 disable-model-invocation: true
-allowed-tools: Bash(labrat-next-item:*), Bash(.claude/bin/check.sh:*)
+allowed-tools: Bash(labrat-version-check:*), Bash(labrat-branch:*), Bash(labrat-next-item:*), Bash(labrat-autorun:*)
 ---
 
-You are the maintenance orchestrator. The workspace is `.private/maintenance/` (its BACKLOG.md and item files). Keep
-your context lean, as in `/labrat:run`: never read code or diffs yourself, and pass paths, not contents. Read
-`.claude/workflow.md` once (the profile); `<main>` is its `main-branch`. Run the steps in order.
+You drive a maintenance run from this session, which stays small, as `/labrat:autorun` does: you never read code,
+diffs or item bodies, only the maintenance BACKLOG.md, the state line and, at the end, the Logs of the closing items.
+The workspace is `.private/maintenance/`. labrat's files are in `${CLAUDE_PLUGIN_ROOT}`. Run the steps in order.
 
-## 0. Branch
+## 0. labrat's version
 
-- `git status --porcelain` must be empty. If it isn't, stop and tell the user to commit or stash first.
-- If the current branch is `chore-maintenance-<today>` (or `-2`, …), you are resuming: stay on it.
-- Otherwise: `git fetch origin --prune`, `git switch <main>`, `git pull --ff-only`, then
-  `git switch -c chore-maintenance-$(date +%F)` (add `-2` if it exists). Every commit below lands on this branch;
-  the user pushes and merges.
+Run `labrat-version-check`. Exit 0: relay its line and go on. Exit 1 (`labrat vX installed, vY available`): ask one
+question with its line and the changelog link (`https://github.com/AElOuassouli/labrat/blob/main/CHANGELOG.md`),
+options **Update labrat to vY first (Recommended)** and **Continue on vX**. To update:
 
-## 1. Solve the backlog
+1. Do step 1 first: the update rewrites `.claude/settings.json`, a tracked file, so it lands on the maintenance branch.
+2. Follow the README's upgrade steps. The scope is `project` when `.claude/settings.json` declares the `labrat`
+   marketplace (`extraKnownMarketplaces`), else the personal install (no `--scope`):
+   `claude plugin marketplace add AElOuassouli/labrat@vY [--scope project]`, then
+   `claude plugin update labrat@labrat [--scope project]`. If either fails, relay its error and stop.
+3. If `git status --porcelain` shows changes (the settings' `ref`), commit them: `chore: labrat vY`.
+4. Stop with: "labrat vY is installed. Restart Claude Code here (plugins load at session start: this session still
+   runs vX), run `/labrat:init check`, then `/labrat:maintenance` again: it resumes on this branch."
 
-Repeat, at most 5 items per session:
+## 1. Branch
 
-1. `labrat-next-item maintenance`. If it exits 1 (`backlog empty: maintenance`, or only blocked items), go to step 2.
-2. Run the item through sections 1 and 2 of `${CLAUDE_PLUGIN_ROOT}/skills/run/SKILL.md` (read it once, as an
-   interactive session; maintenance has no initiative branch to check): the preflight, a fresh coder and reviewer
-   per item, the checks, the routing of the reviewer's findings, the two rounds, and one commit per item. A finding
-   marked `blocks:` stops the loop: go to step 3 and report it.
+`git status --porcelain` must be empty; if it isn't, stop and tell the user to commit or stash first. Then run
+`labrat-branch maintenance`. Exit 0: it is on a `chore-maintenance-<date>` branch (it may have created it from an
+updated main branch); relay its line. Exit 1: relay its line and stop (switch to the main branch, or to the
+maintenance branch to resume). Every commit of the run lands on this branch; the user pushes and merges.
 
-After 5 items with items still runnable, stop and say "run `/labrat:maintenance` again": it resumes on this branch.
+## 2. Queue the closing items
 
-## 2. Dependabot
+Read `.private/maintenance/BACKLOG.md`. Unless its **Open** table already has a `deps` and a `docs-update` item (a
+run being resumed), add them, numbered next (counting the files in `done/` too), following
+`${CLAUDE_PLUGIN_ROOT}/templates/private/TEMPLATE.md`, with `todo` rows:
 
-Spawn `labrat:deps-updater` with: "Current branch mode: apply the open Dependabot updates on the current branch."
-Keep its report.
+- `NN-repo-deps.md`, `Kind: deps`, body "Apply the open Dependabot updates on the maintenance branch.", depending on
+  every other open item;
+- `NN-repo-docs-update.md`, `Kind: docs-update`, body "The components the branch touched.", depending on the deps
+  item.
 
-## 3. User review gate
+## 3. Run
 
-Give the user a summary of at most 15 lines:
+Follow sections 1.2, 1.3 and 2 of `${CLAUDE_PLUGIN_ROOT}/skills/autorun/SKILL.md` with the argument `maintenance`:
+`labrat-autorun maintenance` in the background, one line to the user, then end your turn until it exits. There is
+no gate for maintenance. When it exits:
 
-- the items done, with their critical and rejected counts ("see Log"), and any finding marked `blocks:`;
-- the Dependabot table (merged, merged and fixed, pending);
-- what is left in the maintenance backlog.
+- `empty` (the backlog is done): section 4.
+- `blocked`: an item's finding blocks the items after it. Relay the item and the finding in two lines; the user
+  edits the backlog or the items, then runs `/labrat:maintenance` again (it resumes).
+- `env`, or anything else: as the autorun skill says.
 
-Then **stop and wait**. The user reviews the branch. Fixes they ask for go to a coder (SendMessage to the item's coder
-if it is still around, otherwise a new `labrat:coder` with the item's path and the fix), then the checks, then a
-commit. Go on only when the user says to update the docs.
+## 4. Finish
 
-## 4. Docs
+Give the user at most 15 lines:
 
-List the components the branch touched, following the profile's **Docs components** section (from
-`git diff --name-only <main>...HEAD`). For each one, in turn:
+- the branch, and the number of commits on it compared with the main branch;
+- the items done, with their critical and rejected counts ("see Log");
+- the Dependabot table from the deps item's Log (merged, merged and fixed, pending, skipped);
+- the docs updated, and what is left in the backlog (items that were blocked or never runnable).
 
-1. Spawn `labrat:docs-updater` with the component and "maintenance run: no initiative".
-2. Commit `docs(<component>): maintenance documentation` with that component's docs only, if anything changed.
-
-## 5. Finish
-
-Finish with one line: the branch, the number of commits on it compared with the main branch, and what is left in the
-backlog.
+Then: "review the branch, push it and merge it; then `/labrat:close maintenance` archives the done items". Fixes the
+user asks for before merging: add them as items (or run them with `/labrat:run maintenance NN`).

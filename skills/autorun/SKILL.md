@@ -30,6 +30,7 @@ Read the last line of its output and `.private/autorun.state`. Then, by the stat
 
 - `gate`: the review is written. Read `${CLAUDE_PLUGIN_ROOT}/skills/gate/SKILL.md` and follow it.
 - `blocked`: a run stopped on a finding that blocks later items. Follow the same gate skill (its section A).
+  For `maintenance` there is no gate: relay the item and the finding in two lines, and stop.
 - `env`: an environment failure (or a wrong branch). Relay the cause in two lines and what the user should fix (for
   example start Docker, build the images), then stop. After the fix, `/labrat:autorun` resumes the `doing` item.
 - `empty`: relay the reason in one line, then stop.

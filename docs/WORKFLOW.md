@@ -17,10 +17,10 @@ sessions, and with each agent's context kept small.
    says so, the **science review**. Each review opens a **gate** in your session, where you decide its findings.
    Appended work runs again (with its own docs update and technical round).
 4. **You** run the acceptance checks (the plan's, with the changes the reviews wrote), then push, open the PR and
-   merge yourself. Then set the
-   initiative's row to `merged` or `dropped` under **Finished** in `INITIATIVES.md` (or ask Claude to).
+   merge yourself. Then `/labrat:close` (or tell Claude it is merged): it checks the merge, deletes the local branch
+   and archives the initiative in `initiatives/done/`.
 
-**Maintenance** runs separately: `/labrat:maintenance` on a branch of its own.
+**Maintenance** runs separately, unattended too: `/labrat:maintenance` on a branch of its own, closed the same way.
 
 ## Setting up a repository: `/labrat:init`
 
@@ -49,8 +49,8 @@ where bugs hide, the literature), and `.claude/rules/`.
 ## Initiatives
 
 - **Manifest**: `.private/initiatives/INITIATIVES.md`, one row per initiative with its status, branch and goal:
-  `planning` → `running` → (`blocked` →) `gate` → `running` … → `review`, then `merged` or `dropped` under
-  **Finished**. At most one initiative is `running`, `blocked` or `gate`. Its **To plan** table holds the follow-ups
+  `planning` → `running` → (`blocked` →) `gate` → `running` … → `review`, then closed by `/labrat:close`: the row
+  goes and the folder moves to `initiatives/done/`. At most one initiative is `running`, `blocked` or `gate`. Its **To plan** table holds the follow-ups
   you sent to a future initiative.
 - **Folder** `initiatives/<slug>/`: `plan.md`, `BACKLOG.md` (the `Science review:` line, **Open** and **Done**
   tables: status, dependencies, one-line summaries; runs read only this to pick), the items `NN-<component>-<slug>.md`
@@ -58,7 +58,7 @@ where bugs hide, the literature), and `.claude/rules/`.
   `science-review.md`.
 - **Tables**: cells may be plain or links; each template shows its row format in a comment.
 - **Item** (`templates/private/TEMPLATE.md`): **Kind** (`feature`, `sweep`, `integration`, `docs-update`,
-  `technical-review`, `science-review`), **Touches**, a self-contained body, a **Done when** line, and a **Log**
+  `technical-review`, `science-review`, and `deps` in maintenance), **Touches**, a self-contained body, a **Done when** line, and a **Log**
   filled by the run (Done, Left over, Deviations, Critical, Rejected).
 - **Sizing**: the template holds the rules (about 45 minutes of agent work, one coherent change with its tests and
   docs); planning, runs and gates refer to it.
@@ -77,7 +77,9 @@ settings template except those that move between branches. Each session writes o
 `.private/autorun.state`, and the driver goes on only after `committed`. It stops at a gate, a blocked run, an
 environment failure (a wrong branch included), an item that comes back, or a cap. Its settings (`LABRAT_MODEL`,
 `LABRAT_MAX_BUDGET_USD`, `LABRAT_MAX_ITEMS`…) are in the README. Logs: `.private/logs/` (one JSON per session, with
-its id for `claude --resume`, and `autorun.log`). The headless sessions don't notify; the driver does, after each
+its id for `claude --resume`, and `autorun.log`). Usage: `.private/usage.csv`, one row per item session (when it
+finished, the folder, the item, the session id, its duration in seconds and cost, resumes included, the resumes, and
+the state it ended with); it outlives the logs, which `/labrat:close` deletes. The headless sessions don't notify; the driver does, after each
 committed item (the commit's subject, the session's duration and cost, its critical findings, its resumes; with
 `terminal-notifier`, a click opens the item's session in VS Code) and when it stops. `LABRAT_NOTIFY_ITEMS=0` keeps
 only the one at the stop.
@@ -145,9 +147,33 @@ round, never a second science round.
 ## Maintenance: `/labrat:maintenance`
 
 The workspace is `.private/maintenance/BACKLOG.md` and its items, from review follow-ups you sent there, or from you.
-It needs a clean tree and then: creates `chore-maintenance-<date>` from an updated main branch (or resumes today's),
-solves up to 5 runnable items as `/labrat:run` does, runs `labrat:deps-updater` on the same branch, **stops for your
-review**, then runs the docs updates after your go. You push and merge.
+It runs like an initiative, unattended:
+
+1. **Version**: `labrat-version-check` compares the installed labrat with the latest release tag. If a newer one is
+   out, it asks whether to update first: the update is committed on the maintenance branch, then you restart Claude
+   Code, run `/labrat:init check` and `/labrat:maintenance` again.
+2. **Branch**: with a clean tree, `labrat-branch maintenance` creates `chore-maintenance-<date>` from an updated main
+   branch (or stays on the one you are on, to resume).
+3. **Closing items**: it queues a `deps` item (the Dependabot updates, by `labrat:deps-updater` on this branch) after
+   the open items, and a `docs-update` item after it.
+4. **Run**: `labrat-autorun maintenance` runs them all, one headless session per item, as for an initiative. There
+   is no gate: a blocked item stops the run, and you edit the backlog.
+5. At the end, a summary (items, the Dependabot table, docs, what is left). You review, push and merge, then
+   `/labrat:close maintenance` moves the done items' files to `maintenance/done/` and removes their rows.
+
+## Closing: `/labrat:close [initiative | maintenance]`
+
+After you merge (or drop) the branch. With a clean tree, `labrat-close` fetches, switches to the main branch and
+pulls it, then checks the merge: the branch's commits are on the main branch, or `gh` finds its pull request merged
+(a squash or rebase merge). If neither does, you confirm (merged, or dropped). Then:
+
+- the local branch is deleted with `git branch -d`, never `-D`: a branch git does not see as merged stays, and you
+  delete it yourself;
+- an initiative's row leaves `INITIATIVES.md`, its BACKLOG.md gets `Closed: merged|dropped <date>`, and its folder
+  moves to `initiatives/done/`; for maintenance, the Done rows' item files move to `maintenance/done/` and the rows
+  go (numbering and dependencies count `done/`);
+- the folder's session logs are deleted (and its lines in `autorun.log`); `usage.csv` keeps the statistics, and it
+  prints the totals. The session transcripts stay where Claude Code keeps them.
 
 ## Occasional commands
 
@@ -178,8 +204,11 @@ On the PATH of Claude Code's Bash tool while the plugin is enabled:
 
 - `labrat-next-item [initiative | maintenance] [NN | path]` picks the item for a run. An initiative at `gate` or
   `blocked` holds the queue.
-- `labrat-branch [initiative]` puts the repository on the initiative's branch, or says why it cannot.
-- `labrat-autorun [initiative]` is the unattended driver.
+- `labrat-branch [initiative | maintenance]` puts the repository on the initiative's branch (or a
+  `chore-maintenance-<date>` branch), or says why it cannot.
+- `labrat-autorun [initiative | maintenance]` is the unattended driver.
+- `labrat-close <initiative | maintenance> [--confirmed] [--dropped]` closes a merged (or dropped) branch.
+- `labrat-version-check` says whether a newer labrat is released.
 - `labrat-docs-facts <component>` lists mechanical documentation facts for the docs-updater; a repository adds its
   own with an executable `.claude/bin/docs-facts-extra`.
 - `labrat-sync-rules [--verbose]` copies the profile's rule sets into `.claude/rules/labrat/`.
@@ -211,17 +240,20 @@ check at a time through a lock in `.git/`) and anything its preflight needs.
 .private/
   plans/                 # plan-mode drafts; an approved plan moves into its initiative
   initiatives/
-    INITIATIVES.md       # open initiatives, the To plan table, Finished
+    INITIATIVES.md       # open initiatives, the To plan table
     <slug>/
       plan.md
       BACKLOG.md         # Science review line, Open / Done tables
       NN-<component>-<slug>.md
       review.md, review-N.md, science-review.md
+    done/<slug>/         # closed initiatives (Closed: line in BACKLOG.md)
   maintenance/
     BACKLOG.md
     NN-<component>-<slug>.md
+    done/                # items of merged maintenance branches
   notes/                 # science reviews of components, other notes
-  logs/                  # autorun session logs and autorun.log
+  logs/                  # autorun session logs and autorun.log, deleted per folder at close
+  usage.csv              # one row per autorun item session: duration, cost, session id
   autorun.state          # the last run's state line
   attic/                 # files replaced by /labrat:init or /labrat:migrate
 ```

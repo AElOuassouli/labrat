@@ -1,0 +1,28 @@
+#!/usr/bin/env bash
+# Is a newer labrat released? Compares the installed plugin's version (its .claude-plugin/plugin.json) with the
+# highest vX.Y.Z tag of its repository (the plugin.json `repository`, or LABRAT_REPOSITORY).
+# Usage: labrat-version-check
+# Prints one line. Exit 1 when a newer version is available (the line names it), else 0: when the check cannot be
+# made (offline, no tags), it says so and exits 0, so it never stands in the way.
+set -uo pipefail
+here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
+plugin=$here/../.claude-plugin/plugin.json
+
+installed=$(jq -r '.version // empty' "$plugin" 2>/dev/null)
+[ -n "$installed" ] || { echo "labrat: no version in $plugin, not checked"; exit 0; }
+repository=${LABRAT_REPOSITORY:-$(jq -r '.repository // empty' "$plugin")}
+[ -n "$repository" ] || { echo "labrat v$installed installed: no repository to check, not checked"; exit 0; }
+
+if ! tags=$(GIT_TERMINAL_PROMPT=0 git ls-remote --tags --refs "$repository" 'v*' 2>/dev/null); then
+  echo "labrat v$installed installed: could not reach $repository, not checked"; exit 0
+fi
+latest=$(printf '%s\n' "$tags" | sed -n 's|.*refs/tags/v||p' | grep -E '^[0-9]+\.[0-9]+\.[0-9]+$' |
+  sort -t. -k1,1n -k2,2n -k3,3n | tail -1)
+[ -n "$latest" ] || { echo "labrat v$installed installed: no release tag in $repository, not checked"; exit 0; }
+
+newest=$(printf '%s\n%s\n' "$installed" "$latest" | sort -t. -k1,1n -k2,2n -k3,3n | tail -1)
+if [ "$newest" = "$installed" ]; then
+  echo "labrat up to date (v$installed)"; exit 0
+fi
+echo "labrat v$installed installed, v$latest available"
+exit 1

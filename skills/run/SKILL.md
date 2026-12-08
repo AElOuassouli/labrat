@@ -30,10 +30,11 @@ The agents are labrat's: `labrat:coder`, `labrat:reviewer`, `labrat:docs-updater
 `.claude/bin/check.sh`, run in the foreground with `timeout: 600000`; its output is short (one line per step, the
 end of each failure).
 
-**Only you commit.** A hook refuses git state changes from labrat's agents; as a backstop, note
-`git rev-parse HEAD` before you first spawn a coder or docs-updater, and check it after each of their reports (fix
-passes included). If it moved, run `git reset --soft <the noted hash>` (the changes stay in the working tree for
-your commit) and note it in the Log's **Deviations**.
+**Only you commit**, except `labrat:deps-updater`, whose commits are its job (section 6). A hook refuses git state
+changes from labrat's other agents; as a backstop, note `git rev-parse HEAD` before you first spawn a coder or
+docs-updater, and check it after each of their reports (fix passes included). If it moved, run
+`git reset --soft <the noted hash>` (the changes stay in the working tree for your commit) and note it in the Log's
+**Deviations**.
 
 ## 0. Pick the item
 
@@ -63,7 +64,7 @@ folder, and its BACKLOG.md.
 
 1. First set the item's row to `doing` in the folder's BACKLOG.md, before anything else (in auto mode the driver
    has already done it: check). Then read the item file. By its **Kind**: `docs-update` → section 3;
-   `technical-review` → section 4; `science-review` → section 5.
+   `technical-review` → section 4; `science-review` → section 5; `deps` → section 6.
    **Preflight**: follow the profile's **Preflight** section (the stack is the orchestrator's job, never an agent's).
    If it fails, it is an environment failure (step 9).
 2. Spawn `labrat:coder` with the item's path and any notes: the user's, plus "left over" items from the Log if the
@@ -132,10 +133,11 @@ touched": then list them following the profile's **Docs components** section (fr
 1. Run `labrat-docs-facts <component>`. Skip the component if it reports no commits touching it since the README last
    changed and lists nothing the README gets wrong (the make targets, paths, links and variables under its
    headings).
-2. Otherwise spawn `labrat:docs-updater` with the component and the initiative's folder. Then run the checks for that
-   component; on a failure, send it back to the same docs-updater with SendMessage, once.
-3. Commit `docs(<component>): <initiative> documentation`, staging only that component's docs (and the parts of
-   `docs/` it changed), if anything changed.
+2. Otherwise spawn `labrat:docs-updater` with the component and the initiative's folder (for a maintenance item:
+   "maintenance run: no initiative"). Then run the checks for that component; on a failure, send it back to the same
+   docs-updater with SendMessage, once.
+3. Commit `docs(<component>): <initiative> documentation` (`maintenance documentation` for a maintenance item),
+   staging only that component's docs (and the parts of `docs/` it changed), if anything changed.
 
 Then fill in the Log in a few lines (the components updated, skipped, and any check still failing as critical), move
 the row to **Done** (as in section 2 step 3), write `committed <item path> <N>` (N the failing checks noted as critical, else 0), and tell
@@ -163,3 +165,17 @@ For an item with `Kind: science-review`:
 3. Write `gate <science review file path>`, then as in section 4 step 3.
 
 Nothing in sections 4 and 5 is committed: everything is in `.private/`.
+
+## 6. Dependabot updates
+
+For an item with `Kind: deps` (the maintenance run queues one after its items):
+
+1. Spawn `labrat:deps-updater` with: "Current branch mode: apply the open Dependabot updates on the current branch."
+   It merges, fixes and commits each update itself, and never pushes. Its report is the call's result.
+2. Run the checks for the components its table names as merged; a failure that its report does not explain is
+   **critical** (it goes in the Log; nothing is undone).
+3. Fill in the Log in a few lines: its table (update, component, merged / merged + fixed / pending / skipped, the
+   note), the pending updates and what a human must decide under **Left over** (not critical), and any failing check
+   under **Critical**.
+4. Move the row to **Done** (as in section 2 step 3), write `committed <item path> <N>` (N the failing checks noted as
+   critical, else 0), and tell the user in one line: the updates merged and pending.
