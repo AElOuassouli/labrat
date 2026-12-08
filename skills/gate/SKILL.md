@@ -17,7 +17,8 @@ Destinations, wherever they are offered:
 
 - **Append**: an appended element (section C).
 - **Maintenance**: a `todo` item in `.private/maintenance/`, following
-  `${CLAUDE_PLUGIN_ROOT}/templates/private/TEMPLATE.md`, numbered next, with a row in its BACKLOG.md.
+  `${CLAUDE_PLUGIN_ROOT}/templates/private/TEMPLATE.md`, numbered next (counting the files in its `done/` too), with
+  a row in its BACKLOG.md.
 - **To plan**: a row in the To plan table of `INITIATIVES.md`, with the element and "from `<initiative>` review".
 - **Drop**: only the Log.
 
@@ -76,8 +77,7 @@ Tell the user in one line: where the elements went (or the blocked decision), an
 - `running`: "next: /labrat:autorun (or /labrat:run)". If you were started by `/labrat:autorun`, it restarts the
   driver itself.
 - `review`: "the initiative waits for your acceptance checks: `plan.md`, with the changes in the review files'
-  section 3, then push and merge. Then set its row to `merged` (or `dropped`) under **Finished** in INITIATIVES.md,
-  or ask Claude to".
+  section 3, then push and merge. Then `/labrat:close` (or tell Claude it is merged)".
 - `blocked` (paused): nothing runs until `/labrat:gate` is called again.
 
 There is nothing to commit: everything is in `.private/`.

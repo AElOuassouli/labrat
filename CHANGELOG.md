@@ -6,6 +6,32 @@ that breaks existing initiatives or profiles is a major one.
 
 ## [Unreleased]
 
+### Added
+
+- `/labrat:close [initiative | maintenance]` (and `labrat-close`), after a merge: with a clean tree it switches to the
+  updated main branch, checks the merge (ancestry, or `gh` for a squash or rebase merge; else you confirm, or mark
+  it dropped), deletes the local branch with `git branch -d` (never `-D`), archives the initiative in
+  `.private/initiatives/done/<slug>/` with a `Closed:` line, and deletes its session logs. Claude may start it when
+  you say the branch is merged.
+- `.private/usage.csv`: `labrat-autorun` appends one row per item session (folder, item, session id, duration, cost,
+  resumes, outcome).
+- `labrat-version-check`, run by `/labrat:maintenance` first: it offers to update labrat before the maintenance work.
+- Item kind `deps`: the Dependabot updates as a backlog item.
+
+### Changed
+
+- `/labrat:maintenance` runs unattended through `labrat-autorun maintenance`: it queues a `deps` and a
+  `docs-update` item after the backlog and runs them all, with no review stop before the docs (and no 5-item cap).
+  `labrat-branch maintenance` creates or keeps the `chore-maintenance-<date>` branch.
+- Done maintenance items move to `.private/maintenance/done/` when `/labrat:close maintenance` runs; dependencies and
+  item numbering count that folder.
+- `INITIATIVES.md` has no **Finished** section any more: closed initiatives live in `initiatives/done/`.
+
+### Upgrading
+
+- Run `/labrat:init check`: it moves the folders of the **Finished** rows to `initiatives/done/` and drops the
+  section, and adds the `labrat-close` and `labrat-version-check` allow rules.
+
 ## [0.5.0] - 2026-12-07
 
 ### Changed

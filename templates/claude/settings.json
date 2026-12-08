@@ -30,7 +30,9 @@
       "Bash(labrat-branch:*)",
       "Bash(labrat-docs-facts:*)",
       "Bash(labrat-sync-rules:*)",
-      "Bash(labrat-autorun:*)"
+      "Bash(labrat-autorun:*)",
+      "Bash(labrat-close:*)",
+      "Bash(labrat-version-check:*)"
     ],
     "deny": [
       "Bash(git push:*)",

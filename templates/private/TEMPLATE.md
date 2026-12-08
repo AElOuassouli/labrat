@@ -1,6 +1,6 @@
 # NN {component}: {title}
 
-Kind: {feature | sweep | integration | docs-update | technical-review | science-review}
+Kind: {feature | sweep | integration | docs-update | technical-review | science-review | deps}
 {integration: the coder adds the missing integration tests for the interactions the initiative changed; after the
 review rounds the orchestrator runs the profile's integration run once.}
 Touches: {expected files or folders}
@@ -18,7 +18,7 @@ plan.md only for background. The why in a few lines, then what to build and how:
 involved, decisions already made, tests to add, docs and changelog to keep correct, what not to touch. A sweep item
 lists its fixes as a checklist. A docs-update item needs no body beyond one line naming its components. A
 technical-review or science-review item needs none beyond one line, or "review round N: commits since `<hash>`" for
-a later round: its agents know what to do.}
+a later round: its agents know what to do. A deps item (maintenance only) needs one line too.}
 
 **Done when**: {how to tell the item is finished: behaviour, tests that pass, the unit checks passing (with the
 integration flag for an item with integration tests)}

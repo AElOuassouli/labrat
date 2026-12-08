@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # UserPromptSubmit hook: name a /labrat:run session after its item ("run line-gates/02 engine-gates-as-lines"),
-# a /labrat:maintenance session after the day, and a /labrat:gate session after the initiative waiting there.
+# a /labrat:maintenance session after the day, a /labrat:gate session after the initiative waiting there, and a
+# /labrat:close session after what it closes.
 # Other prompts, or a run with nothing runnable, leave the title alone. Accepts the short forms (/run, /gate…) too.
 here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 input=$(cat)
@@ -9,6 +10,10 @@ title_json() { jq -cn --arg t "$1" '{hookSpecificOutput: {hookEventName: "UserPr
 command='/(labrat:)?'
 if [[ "$prompt" =~ ^${command}maintenance[[:space:]]*$ ]]; then
   title_json "maintenance $(date +%F)"
+  exit 0
+fi
+if [[ "$prompt" =~ ^${command}close([[:space:]]+([^[:space:]]+))?[[:space:]]*$ ]]; then
+  title_json "close ${BASH_REMATCH[3]:-$(date +%F)}"
   exit 0
 fi
 if [[ "$prompt" =~ ^${command}gate([[:space:]]+([^[:space:]]+))?[[:space:]]*$ ]]; then
