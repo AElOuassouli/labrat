@@ -6,6 +6,8 @@ that breaks existing initiatives or profiles is a major one.
 
 ## [Unreleased]
 
+## [0.6.0] - 2026-12-08
+
 ### Added
 
 - `/labrat:close [initiative | maintenance]` (and `labrat-close`), after a merge: with a clean tree it switches to the
@@ -36,6 +38,7 @@ that breaks existing initiatives or profiles is a major one.
 
 ### Upgrading
 
+- Follow the README's upgrade steps with `v0.6.0`, and let any running `labrat-autorun` finish first.
 - Run `/labrat:init check`: it moves the folders of the **Finished** rows to `initiatives/done/` and drops the
   section, and adds the `labrat-close` and `labrat-version-check` allow rules.
 
