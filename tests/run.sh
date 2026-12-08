@@ -432,6 +432,11 @@ check "autorun: passes the default model and budget" "yes" \
   "$(grep -q -- '--model sonnet' "$work/args" && grep -q -- '--max-budget-usd 10' "$work/args" && echo yes)"
 check "autorun: no branch-moving rule in the allowlist" "no" "$(grep -q 'git switch' "$work/args" && echo yes || echo no)"
 check "autorun: no merge rule outside maintenance" "no" "$(grep -q 'git merge:' "$work/args" && echo yes || echo no)"
+check "autorun: lean sessions, no MCP server and labrat's tools only" "yes" \
+  "$(grep -q -- '--strict-mcp-config' "$work/args" &&
+     grep -q -- '--tools Bash,Read,Edit,Write,Grep,Glob,Agent,SendMessage,WebSearch,WebFetch' "$work/args" && echo yes)"
+check "autorun: user settings kept when the repository doesn't enable labrat" "no" \
+  "$(grep -q -- '--setting-sources' "$work/args" && echo yes || echo no)"
 check "autorun: usage.csv has a header and a row per item" "3" "$(grep -c . .private/usage.csv)"
 check "autorun: the usage row" "foo,01-core-a.md,1.8000,0,committed" \
   "$(sed -n 2p .private/usage.csv | awk -F, '{print $2 "," $3 "," $6 "," $7 "," $8}')"
@@ -520,6 +525,16 @@ FAKE_STATES=$work/states FAKE_COUNT=$work/count FAKE_ARGS=$work/args LABRAT_CLAU
   LABRAT_MODEL= "$bin"/labrat-autorun >/dev/null 2>&1
 check "autorun: budget 0 and an empty model pass neither" "no" \
   "$(grep -qE -- '--max-budget-usd|--model' "$work/args" && echo yes || echo no)"
+
+echo '{"enabledPlugins": {"labrat@labrat": true}}' >.claude/settings.json
+check "autorun: project settings only when the repository enables labrat" "0" "$(autorun "gate r")"
+check "autorun: --setting-sources project,local" "yes" \
+  "$(grep -q -- '--setting-sources project,local' "$work/args" && echo yes)"
+printf '%s\n' "gate r" >"$work/states"; rm -f "$work/count" "$work/args"
+FAKE_STATES=$work/states FAKE_COUNT=$work/count FAKE_ARGS=$work/args LABRAT_CLAUDE=$fake LABRAT_LEAN=0 \
+  "$bin"/labrat-autorun >/dev/null 2>&1
+check "autorun: LABRAT_LEAN=0 passes no lean flag" "no" \
+  "$(grep -qE -- '--strict-mcp-config|--tools|--setting-sources' "$work/args" && echo yes || echo no)"
 
 # --- notifications (macOS only), with a fake terminal-notifier that records its arguments
 

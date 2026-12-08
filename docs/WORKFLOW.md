@@ -73,7 +73,10 @@ where bugs hide, the literature), and `.claude/rules/`.
 
 `labrat-autorun` runs `claude -p "/labrat:run --auto <initiative> <NN>"` per item, in `auto` permission mode with no
 prompts (anything that would ask is refused; the repository's deny rules apply), with the allow rules of labrat's
-settings template except those that move between branches. Each session writes one line to
+settings template except those that move between branches. The sessions start lean: no MCP server
+(`--strict-mcp-config`), only the built-in tools labrat uses (`--tools`, which also caps the agents' tools), and,
+when the repository's `.claude/settings.json` enables labrat, none of your user settings or the plugins they enable
+(`--setting-sources project,local`); `LABRAT_LEAN=0` turns this off. Each session writes one line to
 `.private/autorun.state`, and the driver goes on only after `committed`. It stops at a gate, a blocked run, an
 environment failure (a wrong branch included), an item that comes back, or a cap. Its settings (`LABRAT_MODEL`,
 `LABRAT_MAX_BUDGET_USD`, `LABRAT_MAX_ITEMS`…) are in the README. Logs: `.private/logs/` (one JSON per session, with
@@ -231,6 +234,12 @@ check at a time through a lock in `.git/`) and anything its preflight needs.
 - Every item runs in a fresh session; the session that drives `/labrat:autorun` holds only state lines and gates.
 - Docs are updated once per initiative, and only for the components whose docs drifted.
 - Component CLAUDE.md files point to the README instead of importing it; rules load only for matching files.
+- Every agent declares its tools, so none inherits the skill listing, MCP tools or unused built-in tools: an agent
+  starts at about 9k tokens of context.
+- Headless item sessions load no MCP server, no other plugin and only the built-in tools labrat uses (see
+  `labrat-autorun`): an orchestrator starts at about half the context of a session with your whole setup. A new
+  agent that needs a built-in tool outside that list (`--tools` in `bin/labrat-autorun`) must have it added there,
+  or it loses it in unattended runs.
 - Searches run on Haiku. There is no Plan agent by default.
 - The science review runs only when the plan asks for it.
 

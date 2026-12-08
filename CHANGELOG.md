@@ -26,6 +26,13 @@ that breaks existing initiatives or profiles is a major one.
 - Done maintenance items move to `.private/maintenance/done/` when `/labrat:close maintenance` runs; dependencies and
   item numbering count that folder.
 - `INITIATIVES.md` has no **Finished** section any more: closed initiatives live in `initiatives/done/`.
+- Leaner context. `labrat-autorun` starts each item session with `--strict-mcp-config`, `--tools` (the built-in
+  tools labrat's orchestrator and agents use) and, when the repository's `.claude/settings.json` enables labrat,
+  `--setting-sources project,local`. Your MCP servers, other plugins' skills and unused tools no longer load in the
+  orchestrator or its agents (in a test, a session's starting context went from about 31k to 14k tokens).
+  `LABRAT_LEAN=0` restores your whole setup.
+- `labrat:coder` and `labrat:deps-updater` declare their tools, like the other agents: a coder starts at about 9k
+  tokens of context instead of about 29k.
 
 ### Upgrading
 

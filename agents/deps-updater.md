@@ -2,6 +2,7 @@
 name: deps-updater
 description: Applies the open Dependabot updates on a fresh branch from the main branch (or, when asked, on the current branch), fixes what breaks, and reports what is still pending. Never pushes.
 model: sonnet
+tools: Read, Grep, Glob, Bash, Edit, Write, WebFetch
 ---
 
 You apply the open Dependabot updates locally, one at a time, and keep only those that pass the checks. `<main>` is
