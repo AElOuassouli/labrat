@@ -6,6 +6,8 @@ that breaks existing initiatives or profiles is a major one.
 
 ## [Unreleased]
 
+## [0.7.0] - 2026-12-09
+
 ### Added
 
 - `labrat-autorun` keeps the Mac awake while it runs, and only then: a `caffeinate -i -w <its pid>` exits with the
@@ -14,6 +16,11 @@ that breaks existing initiatives or profiles is a major one.
 - Initiative status `draft`: a plan saved unfinished from plan mode, with its open questions and provisional items.
   `labrat-next-item` and `labrat-branch` refuse it, plan mode picks it up again and makes it `planning` once
   approved, and `labrat-close` drops it (no branch needed).
+
+### Upgrading
+
+- Follow the README's upgrade steps with `v0.7.0`, and let any running `labrat-autorun` finish first. Nothing to
+  convert: existing initiatives keep their statuses. A manual `caffeinate` around runs is no longer needed.
 
 ## [0.6.0] - 2026-12-08
 
