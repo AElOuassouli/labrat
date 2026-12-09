@@ -26,6 +26,9 @@ labrat_initiatives() {
 # The initiatives with a given status, one per line.
 labrat_with_status() { labrat_initiatives | awk -F'|' -v wanted="$1" '$2 == wanted { print $1 }'; }
 
+# The status of an initiative (empty if it has no row).
+labrat_status_of() { labrat_initiatives | awk -F'|' -v wanted="$1" '$1 == wanted { print $2; exit }'; }
+
 # The branch of an initiative (empty if none).
 labrat_branch_of() { labrat_initiatives | awk -F'|' -v wanted="$1" '$1 == wanted { print $3; exit }'; }
 

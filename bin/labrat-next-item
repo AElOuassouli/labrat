@@ -3,6 +3,7 @@
 # Usage: labrat-next-item [initiative | maintenance] [NN | path]
 #   initiative: a folder of .private/initiatives/. Default: the `running` row of INITIATIVES.md, else the only
 #   `planning` row. An initiative at `gate` or `blocked` holds the queue: nothing else is picked until it moves on.
+#   A `draft` initiative (its plan unfinished) is never picked: naming it, or one of its items, exits 1 too.
 #   `maintenance` reads .private/maintenance/ instead.
 #   no item: the folder's `doing` row, else the lowest-numbered `todo` row whose dependencies are all done (in the
 #   Done table, or an item file archived in the folder's done/).
@@ -26,7 +27,20 @@ elif [ $# -gt 0 ] && [ -d "$root/$1" ]; then
 fi
 argument="${1:-}"
 
-if [ -n "$argument" ] && [ -f "$argument" ]; then echo "$argument"; exit 0; fi
+# A draft's plan is unfinished: its items run only once plan mode has made it `planning`.
+refuse_draft() { # slug
+  if [ "$1" != maintenance ] && [ "$(labrat_status_of "$1")" = draft ]; then
+    echo "$1 is a draft: finish its plan in plan mode"; exit 1
+  fi
+}
+[ -n "$initiative" ] && refuse_draft "$initiative"
+
+if [ -n "$argument" ] && [ -f "$argument" ]; then
+  case "$argument" in
+    */initiatives/*/*) refuse_draft "$(basename "$(dirname "$argument")")" ;;
+  esac
+  echo "$argument"; exit 0
+fi
 
 if [ -z "$initiative" ]; then
   [ -f "$labrat_manifest" ] || { echo "no $labrat_manifest"; exit 1; }
@@ -39,7 +53,9 @@ if [ -z "$initiative" ]; then
     planning=$(labrat_with_status planning)
     if [ "$(printf '%s' "$planning" | grep -c .)" = 1 ]; then initiative=$planning
     elif [ -n "$planning" ]; then echo "no running initiative; planning: $(echo $planning)"; exit 1
-    else echo "no running or planning initiative"; exit 1
+    else
+      drafts=$(labrat_with_status draft)
+      echo "no running or planning initiative${drafts:+; drafts (finish them in plan mode): $(echo $drafts)}"; exit 1
     fi
   fi
   directory=$root/$initiative

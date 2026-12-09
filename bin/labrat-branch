@@ -9,6 +9,7 @@
 #   - on the main branch with a clean tree: switch to the branch if it exists (locally or on origin), else pull the
 #     main branch (when it has an upstream; on failure, go on from the local one) and create the branch;
 #   - anything else (another branch, uncommitted changes, no branch named): the user decides.
+# A `draft` initiative (its plan unfinished) gets no branch: the user finishes its plan in plan mode first.
 # Prints one line. Exit 0 on the branch, 1 when the user must decide (the line says why).
 set -uo pipefail
 here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
@@ -52,6 +53,9 @@ if [ -z "$initiative" ]; then
   [ -n "$initiative" ] || { echo "no running or single planning initiative in $labrat_manifest"; exit 1; }
 fi
 
+if [ "$(labrat_status_of "$initiative")" = draft ]; then
+  echo "$initiative is a draft: finish its plan in plan mode"; exit 1
+fi
 branch=$(labrat_branch_of "$initiative")
 [ -n "$branch" ] || { echo "no branch for $initiative in $labrat_manifest"; exit 1; }
 [ "$current" = "$branch" ] && { echo "on $branch"; exit 0; }
