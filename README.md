@@ -46,7 +46,7 @@ labrat is its own marketplace. Pin it per repository, in `.claude/settings.json`
 {
   "extraKnownMarketplaces": {
     "labrat": {
-      "source": { "source": "git", "url": "https://github.com/AElOuassouli/labrat.git", "ref": "v0.6.0" }
+      "source": { "source": "git", "url": "https://github.com/AElOuassouli/labrat.git", "ref": "v0.7.0" }
     }
   },
   "enabledPlugins": { "labrat@labrat": true }
@@ -70,7 +70,7 @@ repository with an older, copied version of this workflow is migrated instead (`
 2. In the repository, point the marketplace at the new tag:
 
    ```sh
-   claude plugin marketplace add AElOuassouli/labrat@v0.6.0 --scope project
+   claude plugin marketplace add AElOuassouli/labrat@v0.7.0 --scope project
    ```
 
    This rewrites the `ref` in `.claude/settings.json` and Claude Code's own record of the marketplace. Editing the
@@ -118,6 +118,7 @@ The whole workflow, the item format, the statuses and what each agent does: [doc
 | `LABRAT_MAX_RESUMES` | `3` | Resumes of an item session that ended without writing its state, within the item's budget; `0` for none |
 | `LABRAT_EXIT_GRACE` | `60` | Seconds a session may run on after writing its state before the driver stops it |
 | `LABRAT_IDLE_TIMEOUT` | `1800` | Seconds without a write to a session's transcripts before the driver stops it (then resumes it); `0` for none |
+| `LABRAT_CAFFEINATE` | `-i` | macOS: the flags of a `caffeinate` that keeps the Mac awake while the driver runs and exits with it, so the Mac may sleep once the run stops (at a gate, a blocked run, the end); `-is` also prevents system sleep on AC power, `0` turns it off. Closing the lid still sleeps, except on AC power with an external display |
 | `LABRAT_DETACH` | | `0` keeps the driver attached to the process that started it (by default it survives that process closing) |
 | `LABRAT_LEAN` | | `0` starts the sessions with your whole setup. By default they load no MCP server and only the built-in tools labrat uses, and leave your user settings (and the plugins they enable) out when the repository's `.claude/settings.json` enables labrat: that keeps each session's and agent's starting context small |
 

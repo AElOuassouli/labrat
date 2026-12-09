@@ -13,6 +13,8 @@ You close `$ARGUMENTS` once the user says its branch is merged (or dropped). The
 - `$ARGUMENTS` names an initiative folder or `maintenance`: take it.
 - Otherwise, the initiative whose status is `review` in `INITIATIVES.md`, if there is exactly one. If there is none
   or several, ask one question: the `review` initiatives (then the others, at most 3 in all) and **Maintenance**.
+- A `draft`: it closes as dropped (`labrat-close` drops it, branch or not); confirm first (**Drop the draft** /
+  **Stop**).
 - An initiative still at `running`, `blocked` or `gate`: ask first whether it is really finished (**Close it
   anyway** / **Stop**). Its open items are archived with it, unrun.
 

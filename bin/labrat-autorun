@@ -43,6 +43,9 @@
 #   LABRAT_EXIT_GRACE         seconds a session may run on after writing the state (default 60)
 #   LABRAT_IDLE_TIMEOUT       seconds without a transcript write before a session is stopped (default 1800; 0 for
 #                             none). A tool call can't run past 10 minutes, so a live session writes more often
+#   LABRAT_CAFFEINATE         macOS: the flags of the caffeinate that keeps the Mac awake while the driver runs, and
+#                             exits with it (default -i: no idle sleep; -is: no system sleep on AC power either; 0:
+#                             none). Closing the lid still sleeps, except on AC power with an external display
 #   LABRAT_DETACH             0: run attached to the launching process (no setsid)
 #   LABRAT_PLUGIN_DIR         load labrat from this folder (--plugin-dir) instead of the installed plugin, to develop
 #                             labrat itself
@@ -124,6 +127,14 @@ finish() {
 trap finish EXIT
 trap '[ -n "$child" ] && kill -TERM "$child" 2>/dev/null; summary="labrat-autorun: interrupted"; code=130; exit 130' INT TERM
 trap '' HUP
+
+# Keep the Mac awake while the driver works: caffeinate exits with the driver (-w), so the Mac may sleep again at the
+# stop (a gate, a blocked run, an environment failure, the end).
+awake=${LABRAT_CAFFEINATE:--i}
+if [ "$awake" != 0 ] && [ "$(uname)" = Darwin ] && command -v caffeinate >/dev/null 2>&1; then
+  # shellcheck disable=SC2086
+  caffeinate $awake -w $$ </dev/null >/dev/null 2>&1 &
+fi
 
 # The tools the sessions may use: labrat's allow rules (the settings template /labrat:init installs) except the ones
 # that move between branches (an item never does) and the user's own commands (closing, the version check), plus the

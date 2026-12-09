@@ -49,8 +49,10 @@ where bugs hide, the literature), and `.claude/rules/`.
 ## Initiatives
 
 - **Manifest**: `.private/initiatives/INITIATIVES.md`, one row per initiative with its status, branch and goal:
-  `planning` → `running` → (`blocked` →) `gate` → `running` … → `review`, then closed by `/labrat:close`: the row
-  goes and the folder moves to `initiatives/done/`. At most one initiative is `running`, `blocked` or `gate`. Its **To plan** table holds the follow-ups
+  (`draft` →) `planning` → `running` → (`blocked` →) `gate` → `running` … → `review`, then closed by
+  `/labrat:close`: the row goes and the folder moves to `initiatives/done/`. A `draft` is a plan saved unfinished
+  from plan mode, with provisional items: runs refuse it (`labrat-next-item`, `labrat-branch`) until plan mode
+  finishes it and makes it `planning`; closed, it is dropped. At most one initiative is `running`, `blocked` or `gate`. Its **To plan** table holds the follow-ups
   you sent to a future initiative.
 - **Folder** `initiatives/<slug>/`: `plan.md`, `BACKLOG.md` (the `Science review:` line, **Open** and **Done**
   tables: status, dependencies, one-line summaries; runs read only this to pick), the items `NN-<component>-<slug>.md`
@@ -95,7 +97,9 @@ orchestrator never ends its turn to wait for one. A session that still ends with
 times within the item's budget; the item's cost and notification count the resumes. A session still running
 `LABRAT_EXIT_GRACE` seconds after writing its state is stopped (the state stands), and one with no transcript write for
 `LABRAT_IDLE_TIMEOUT` seconds is stopped and resumed. The driver detaches itself (a new process session), so closing
-the editor or terminal that started it doesn't stop it mid-item; `kill $(cat .private/autorun.lock/pid)` does.
+the editor or terminal that started it doesn't stop it mid-item; `kill $(cat .private/autorun.lock/pid)` does. On
+macOS it keeps the Mac awake while it runs (`caffeinate -i -w <its pid>`, `LABRAT_CAFFEINATE`), and only then: the Mac
+may sleep again as soon as the run stops for you.
 
 **The branch**: `labrat-branch` reads the initiative's branch from its row. On it, nothing happens. On the main
 branch with a clean tree, it switches to the branch, or creates it (after pulling the main branch when it has an

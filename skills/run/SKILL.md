@@ -48,7 +48,8 @@ Run `labrat-next-item <arguments>`. It prints the item's path, in `.private/init
 left), else the lowest-numbered `todo` row whose dependencies are all in **Done**. "The folder" below is the item's
 folder, and its BACKLOG.md.
 
-- If it exits 1, relay its output, write `empty <its output on one line>`, then stop.
+- If it exits 1, relay its output, write `empty <its output on one line>`, then stop. A `draft` initiative is refused
+  this way: its plan is unfinished; tell the user to finish it in plan mode.
 - **Branch** (initiatives only): run `labrat-branch <initiative>`. Exit 0: it is on the initiative's branch (it may
   have switched to it, or created it from a clean main branch); relay its line. Exit 1: its line says why.
   - Auto mode: write `env <item path> branch: <its line>` and stop. Change nothing.

@@ -3,6 +3,8 @@
 One row per initiative (a planning session). Each folder holds `plan.md`, `BACKLOG.md`, its item files and, at the
 end, its review files (`review.md`, `review-N.md` for later rounds, `science-review.md`). Status:
 
+- `draft`: the plan was saved unfinished from plan mode (its `plan.md` lists the open questions; its items are
+  provisional): nothing runs until it is finished in plan mode, which makes it `planning`;
 - `planning`: items written, nothing run yet;
 - `running`: items being run (`/labrat:run`, `/labrat:autorun`);
 - `blocked`: a run stopped on a finding that blocks later items; the item's Log says why;

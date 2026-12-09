@@ -12,6 +12,7 @@
 #   5. An initiative: its row leaves INITIATIVES.md, its BACKLOG.md gets a `Closed: merged|dropped <date>` line, and
 #      its folder moves to .private/initiatives/done/. Maintenance: the Done rows leave its BACKLOG.md, and their item
 #      files move to .private/maintenance/done/.
+#   A `draft` initiative (its plan unfinished, nothing run) always closes as dropped, and needs no branch.
 #   6. The folder's autorun logs (.private/logs/<date>-<time>-<folder>-<NN>*.json|.err) are deleted, and its lines
 #      leave autorun.log. Usage statistics stay in .private/usage.csv; the session transcripts are left alone.
 # Prints one line per step, the folder's totals from usage.csv last.
@@ -50,7 +51,9 @@ else
   [ -d "$folder" ] || { echo "no initiative $target in .private/initiatives/"; exit 1; }
   [ -e ".private/initiatives/done/$target" ] && { echo ".private/initiatives/done/$target already exists"; exit 1; }
   branch=$(labrat_branch_of "$target")
-  [ -n "$branch" ] || { echo "no branch for $target in $labrat_manifest"; exit 1; }
+  if [ "$(labrat_status_of "$target")" = draft ]; then dropped=1
+  else [ -n "$branch" ] || { echo "no branch for $target in $labrat_manifest"; exit 1; }
+  fi
 fi
 
 [ -z "$(git status --porcelain)" ] || { echo "uncommitted changes: commit or stash them first"; exit 1; }
@@ -69,10 +72,10 @@ echo "on $main, $(git log -1 --format='%h %s')"
 
 # The merge.
 local_branch=""
-git show-ref --verify --quiet "refs/heads/$branch" && local_branch=1
+[ -n "$branch" ] && git show-ref --verify --quiet "refs/heads/$branch" && local_branch=1
 if [ -n "$dropped" ]; then
   outcome=dropped
-  echo "$branch dropped: merge not checked"
+  echo "${branch:-$target} dropped: merge not checked"
 else
   outcome=merged
   how=""
@@ -94,7 +97,9 @@ fi
 
 # The local branch.
 kept=""
-if [ -z "$local_branch" ]; then
+if [ -z "$branch" ]; then
+  :
+elif [ -z "$local_branch" ]; then
   echo "no local branch $branch"
 elif git branch --quiet -d "$branch" >/dev/null 2>&1; then
   echo "deleted the local branch $branch"

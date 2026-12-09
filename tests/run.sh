@@ -103,6 +103,24 @@ repo planning foo planning
 item 01-core-a.md; backlog_row 01 01-core-a.md todo ""
 check "next-item: the only planning initiative" ".private/initiatives/foo/01-core-a.md" "$("$bin"/labrat-next-item)"
 
+repo draft foo draft
+item 01-core-a.md; backlog_row 01 01-core-a.md todo ""
+out=$("$bin"/labrat-next-item); status=$?
+check "next-item: a draft is never picked" "1|no running or planning initiative; drafts (finish them in plan mode): foo" \
+  "$status|$out"
+out=$("$bin"/labrat-next-item foo); status=$?
+check "next-item: a named draft is refused" "1|foo is a draft: finish its plan in plan mode" "$status|$out"
+out=$("$bin"/labrat-next-item foo 01); status=$?
+check "next-item: a draft's NN is refused" "1" "$status"
+out=$("$bin"/labrat-next-item .private/initiatives/foo/01-core-a.md); status=$?
+check "next-item: a draft's item path is refused" "1|foo is a draft: finish its plan in plan mode" "$status|$out"
+mkdir -p .private/initiatives/bar && touch .private/initiatives/bar/01-core-z.md
+printf '## Open\n\n| # | Item | Component | Status | Depends on | Summary |\n|---|---|---|---|---|---|\n| 01 | 01-core-z.md | core | todo |  | s |\n' \
+  >.private/initiatives/bar/BACKLOG.md
+awk '{ print } /^\| foo \| draft/ { print "| bar | planning | `feat-bar` | g |" }' .private/initiatives/INITIATIVES.md \
+  >"$work/manifest" && mv "$work/manifest" .private/initiatives/INITIATIVES.md
+check "next-item: a planning initiative beside a draft" ".private/initiatives/bar/01-core-z.md" "$("$bin"/labrat-next-item)"
+
 repo explicit foo running
 item 01-core-a.md; item 12-core-l.md
 check "next-item: explicit NN" ".private/initiatives/foo/12-core-l.md" "$("$bin"/labrat-next-item foo 12)"
@@ -156,6 +174,11 @@ repo branch-none foo running
 sed -i.bak 's/`feat-foo`/ /' .private/initiatives/INITIATIVES.md
 out=$("$bin"/labrat-branch); status=$?
 check "branch: no branch named asks" "1|no branch for foo in .private/initiatives/INITIATIVES.md" "$status|$out"
+
+repo branch-draft foo draft
+out=$("$bin"/labrat-branch foo); status=$?
+check "branch: a draft gets no branch" "1|foo is a draft: finish its plan in plan mode|no" \
+  "$status|$out|$(git show-ref --verify --quiet refs/heads/feat-foo && echo yes || echo no)"
 
 repo branch-gate foo gate
 git switch -q -c feat-foo
@@ -234,6 +257,12 @@ check "close: the kept branch is named" "yes" "$(printf '%s\n' "$out" | grep -q 
 close_fixture close-dropped
 out=$("$bin"/labrat-close foo --dropped); status=$?
 check "close: dropped" "0|Closed: dropped $(date +%F)" "$status|$(grep '^Closed:' .private/initiatives/done/foo/BACKLOG.md)"
+
+repo close-draft foo draft
+sed -i.bak 's/`feat-foo`/—/' .private/initiatives/INITIATIVES.md && rm -f .private/initiatives/INITIATIVES.md.bak
+out=$("$bin"/labrat-close foo); status=$?
+check "close: a draft with no branch closes as dropped" "0|Closed: dropped $(date +%F)" \
+  "$status|$(grep '^Closed:' .private/initiatives/done/foo/BACKLOG.md)"
 
 close_fixture close-dirty
 touch stray.txt
@@ -517,6 +546,12 @@ git switch -q -c other
 item 01-core-a.md; backlog_row 01 01-core-a.md todo ""
 check "autorun: wrong branch exits 4 before any session" "4|0" "$(autorun "committed x")|$(cat "$work/count" 2>/dev/null || echo 0)"
 
+repo autorun-draft foo draft
+item 01-core-a.md; backlog_row 01 01-core-a.md todo ""
+check "autorun: a draft stops it before any session" "0|0" "$(autorun "committed x")|$(cat "$work/count" 2>/dev/null || echo 0)"
+check "autorun: the stop names the draft" "yes" \
+  "$(tail -1 .private/logs/autorun.log | grep -q 'drafts (finish them in plan mode): foo' && echo yes)"
+
 repo autorun-budget foo running
 git switch -q -c feat-foo
 item 01-core-a.md; backlog_row 01 01-core-a.md todo ""
@@ -567,6 +602,25 @@ if [ "$(uname)" = Darwin ]; then
     "$(printf '%s\n' "$first" | grep -qx -- '.*/autorun-notify/.claude/labrat-icon.png' && echo yes)"
   check "notify: a click opens the session" "yes" \
     "$(printf '%s\n' "$first" | grep -qxE 'vscode://anthropic.claude-code/open\?session=[0-9a-f-]{36}' && echo yes)"
+
+  # caffeinate, faked: it records its arguments
+  mkdir -p "$work/awake"
+  printf '#!/usr/bin/env bash\nprintf "%%s\\n" "$*" >>"$FAKE_AWAKE"\n' >"$work/awake/caffeinate"
+  chmod +x "$work/awake/caffeinate"
+  awake_run() { # extra env assignments...; prints the recorded caffeinate calls
+    printf '%s\n' "gate r" >"$work/states"; rm -f "$work/count" "$work/args" "$work/awake.log"
+    env "$@" PATH="$work/awake:$PATH" FAKE_AWAKE=$work/awake.log FAKE_STATES=$work/states FAKE_COUNT=$work/count \
+      FAKE_ARGS=$work/args LABRAT_CLAUDE=$fake "$bin"/labrat-autorun >/dev/null 2>&1
+    cat "$work/awake.log" 2>/dev/null
+  }
+  repo autorun-awake foo running
+  git switch -q -c feat-foo
+  item 01-core-a.md; backlog_row 01 01-core-a.md todo ""
+  awake=$(awake_run)
+  check "caffeinate: -i, tied to the driver's pid" "yes" \
+    "$(printf '%s\n' "$awake" | grep -qxE -- "-i -w [0-9]+" && [ "${awake##* }" != $$ ] && echo yes)"
+  check "caffeinate: LABRAT_CAFFEINATE sets the flags" "-is" "$(awake_run LABRAT_CAFFEINATE=-is | awk '{print $1}')"
+  check "caffeinate: LABRAT_CAFFEINATE=0 turns it off" "" "$(awake_run LABRAT_CAFFEINATE=0)"
 
   repo autorun-notify-off foo running
   git switch -q -c feat-foo

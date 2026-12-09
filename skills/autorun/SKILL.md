@@ -33,7 +33,7 @@ Read the last line of its output and `.private/autorun.state`. Then, by the stat
   For `maintenance` there is no gate: relay the item and the finding in two lines, and stop.
 - `env`: an environment failure (or a wrong branch). Relay the cause in two lines and what the user should fix (for
   example start Docker, build the images), then stop. After the fix, `/labrat:autorun` resumes the `doing` item.
-- `empty`: relay the reason in one line, then stop.
+- `empty`: relay the reason in one line, then stop. If it names a draft, add that plan mode finishes it.
 - anything else (a cap, a loop, a session that ended without a state even after the driver resumed it): relay the
   summary line, name the log file, and stop.
 
